@@ -800,7 +800,7 @@ export const initBackground = () => {
   const openOverlapPopup = (slot, request) => {
     api.windows.create(
       {
-        url: api.runtime.getURL('popup.html'),
+        url: api.runtime.getURL('wallet.html'),
         type: 'popup',
         width: 800,
         height: 600,
@@ -875,7 +875,7 @@ export const initBackground = () => {
 
     api.windows.create(
       {
-        url: api.runtime.getURL('popup.html'),
+        url: api.runtime.getURL('wallet.html'),
         type: 'popup',
         width: 800,
         height: 600,

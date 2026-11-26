@@ -1,5 +1,5 @@
-const BTC_NETWORK = process.env.REACT_APP_BTC_NETWORK
-const USE_WEB_WORKERS = process.env.NODE_ENV !== 'test'
+const USE_WEB_WORKERS =
+  process.env.NODE_ENV !== 'test' && process.env.NODE_ENV !== 'development'
 const IS_PROD_ENV = process.env.NODE_ENV === 'production'
 const MAINNET_ELECTRUM_SERVERS = (process.env.MAINNET_ELECTRUM_SERVERS || '')
   .split(',')
@@ -17,7 +17,6 @@ const EXCHANGE_RATES_SERVER = process.env.EXCHANGE_RATES_SERVER
 const PRICE_FEED_SERVER = process.env.PRICE_FEED_SERVER
 
 export {
-  BTC_NETWORK,
   USE_WEB_WORKERS,
   IS_PROD_ENV,
   MAINNET_ELECTRUM_SERVERS,

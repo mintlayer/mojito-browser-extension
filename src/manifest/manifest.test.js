@@ -30,10 +30,38 @@ describe('extension manifest (bridge integration contract)', () => {
       expect(chromium.description).toMatch(/non-custodial/)
     })
 
-    it('is valid MV3', () => {
-      expect(chromium.manifest_version).toBe(3)
-      expect(firefox.manifest_version).toBe(3)
+    it('leaves manifest_version to the WXT manifestVersion option', () => {
+      expect(chromium.manifest_version).toBeUndefined()
+      expect(firefox.manifest_version).toBeUndefined()
     })
+
+    it.each([
+      ['chromium', chromium],
+      ['firefox', firefox],
+    ])(
+      '%s production CSP allows neither inline styles nor localhost',
+      (_name, manifest) => {
+        const csp = manifest.content_security_policy.extension_pages
+
+        expect(csp).not.toContain("'unsafe-inline'")
+        expect(csp).not.toContain('localhost')
+      },
+    )
+
+    it.each([['chrome'], ['firefox']])(
+      '%s dev CSP lets the dev server inject styles and serve fonts and images',
+      (browser) => {
+        const csp = buildManifest({ browser, version: APP_VERSION, dev: true })
+          .content_security_policy.extension_pages
+
+        expect(csp).toContain("style-src 'self' 'unsafe-inline'")
+        expect(csp).toContain("style-src-elem 'self' 'unsafe-inline'")
+        expect(csp).toContain("font-src 'self' http://localhost:*")
+        expect(csp).toMatch(/img-src [^;]* http:\/\/localhost:\*/)
+        expect(csp).toContain("script-src 'self' 'wasm-unsafe-eval'")
+        expect(csp).not.toContain("'unsafe-eval'")
+      },
+    )
 
     it.each([
       ['chromium', chromium],
@@ -111,9 +139,9 @@ describe('extension manifest (bridge integration contract)', () => {
       expect(firefox.side_panel).toBeUndefined()
     })
 
-    it('grants the activeTab/tabs/storage permissions', () => {
+    it('grants the activeTab/tabs/storage/scripting permissions', () => {
       expect(firefox.permissions).toEqual(
-        expect.arrayContaining(['activeTab', 'tabs', 'storage']),
+        expect.arrayContaining(['activeTab', 'tabs', 'storage', 'scripting']),
       )
     })
 

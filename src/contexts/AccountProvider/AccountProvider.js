@@ -27,7 +27,7 @@ const AccountProvider = ({ value: propValue, children }) => {
   const [removeAccountPopupOpen, setRemoveAccountPopupOpen] = useState(false)
   const [sliderMenuOpen, setSliderMenuOpen] = useState(false)
   const [customBackAction, setCustomBackAction] = useState(null)
-  const isExtended = window.location.href.includes('popup.html')
+  const isExtended = window.location.href.includes('wallet.html')
 
   const accountRegistryName = 'unlockedAccount'
   const loginTimeoutInMinutes = LOGIN_TIMEOUT_MINUTES

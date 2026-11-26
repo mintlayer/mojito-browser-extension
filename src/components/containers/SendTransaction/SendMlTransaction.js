@@ -54,8 +54,9 @@ const SendMlTransaction = ({
 
   const sendTransaction = async (ev) => {
     ev.preventDefault()
-    if (!isFormValid) return
+    if (!isFormValid || sendingTransaction) return
     setSendingTransaction(true)
+    setTxErrorMessage('')
     try {
       await confirmTransaction()
     } catch (e) {
@@ -231,7 +232,7 @@ const SendMlTransaction = ({
 
   return (
     <div className={styles.transactionForm}>
-      {balanceLoading || sendingTransaction ? (
+      {balanceLoading ? (
         <div className={styles.loadingCenter}>
           <Loading extraStyleClasses={loadingExtraClasses} />
         </div>
@@ -296,7 +297,7 @@ const SendMlTransaction = ({
             <Button
               extraStyleClasses={[styles.sendTransactionButton]}
               onClickHandle={sendTransaction}
-              disabled={!isFormValid || feeLoading}
+              disabled={!isFormValid || feeLoading || sendingTransaction}
             >
               {sendTransactionButtonTitle}
             </Button>

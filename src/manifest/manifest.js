@@ -24,14 +24,20 @@ const rootDir = process.cwd()
 // prettier and the eslint quotes rule from fighting over the enclosing
 // quote style of a long literal.
 const quoted = (value) => `'${value}'`
-const EXTENSION_CSP = [
-  `script-src ${quoted('self')} ${quoted('wasm-unsafe-eval')}`,
-  `object-src ${quoted('self')}`,
-  `img-src ${quoted('self')} data: blob: https://ipfs.io https://dweb.link https://*.dweb.link https://w3s.link https://*.w3s.link`,
-  `style-src ${quoted('self')}`,
-  `font-src ${quoted('self')}`,
-  `style-src-elem ${quoted('self')}`,
-].join('; ')
+const extensionCsp = (dev) => {
+  const styleSources = dev
+    ? `${quoted('self')} ${quoted('unsafe-inline')}`
+    : quoted('self')
+  const devServer = dev ? ' http://localhost:*' : ''
+  return [
+    `script-src ${quoted('self')} ${quoted('wasm-unsafe-eval')}`,
+    `object-src ${quoted('self')}`,
+    `img-src ${quoted('self')} data: blob: https://ipfs.io https://dweb.link https://*.dweb.link https://w3s.link https://*.w3s.link${devServer}`,
+    `style-src ${styleSources}`,
+    `font-src ${quoted('self')}${devServer}`,
+    `style-src-elem ${styleSources}`,
+  ].join('; ')
+}
 
 const chromeKey = () => {
   const keyPath = path.resolve(rootDir, 'manifest-key.txt')
@@ -40,11 +46,10 @@ const chromeKey = () => {
     : undefined
 }
 
-export const buildManifest = ({ browser, version }) => {
+export const buildManifest = ({ browser, version, dev = false }) => {
   const isFirefox = browser === 'firefox'
 
   const manifest = {
-    manifest_version: 3,
     name: 'Mojito - A Mintlayer Wallet',
     version,
     description:
@@ -59,7 +64,7 @@ export const buildManifest = ({ browser, version }) => {
       512: 'logo512.png',
     },
     content_security_policy: {
-      extension_pages: EXTENSION_CSP,
+      extension_pages: extensionCsp(dev),
     },
     action: {
       default_icon: 'logo192.png',
@@ -83,7 +88,7 @@ export const buildManifest = ({ browser, version }) => {
         }),
     ...(isFirefox
       ? {
-          permissions: ['activeTab', 'tabs', 'storage'],
+          permissions: ['activeTab', 'tabs', 'storage', 'scripting'],
           host_permissions: [
             '*://blockexplorer-staging.mintlayer.org/*',
             '*://explorer.mintlayer.org/*',

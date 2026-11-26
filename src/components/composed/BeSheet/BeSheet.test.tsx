@@ -39,6 +39,6 @@ test('backdrop click closes the sheet', () => {
       <p>body</p>
     </BeSheet>,
   )
-  fireEvent.click(document.body.querySelector('[class*="backdrop"]'))
+  fireEvent.click(document.body.querySelector('[class*="backdrop"]')!)
   expect(onClose).toHaveBeenCalledTimes(1)
 })

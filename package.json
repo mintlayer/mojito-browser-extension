@@ -29,37 +29,27 @@
   },
   "scripts": {
     "start": "wxt",
-    "build:staging": "wxt build --mode staging",
-    "build": "wxt build && npm run check:build-output",
+    "start:browser": "MOJITO_OPEN_TAB=1 wxt",
+    "build:staging": "wxt build --mode staging && npm run check:build-output -- .output/chrome-mv3-staging",
+    "build": "wxt build && npm run check:build-output -- .output/chrome-mv3",
     "test": "NODE_ENV=test jest",
     "coverage": "npm test -- --coverage ",
     "e2e": "npx playwright test",
     "e2e:debug": "npx playwright test --headed",
     "e2e:ui": "npx playwright test --ui",
-    "lint": "eslint 'src/**/*.{js,ts,tsx}'",
+    "lint": "eslint 'src/**/*.{js,jsx,ts,tsx}'",
+    "typecheck": "tsc --noEmit",
     "prettier": "pretty-quick --staged",
     "pretty-quick": "pretty-quick",
     "pretty-quick-check": "pretty-quick --check",
     "pretty-quick-check-branch": "pretty-quick --check --branch main",
-    "prepare": "husky install",
+    "prepare": "husky",
     "audit:imports": "node scripts/audit-imports.js",
     "check:build-output": "node scripts/check-build-output.js",
     "start:firefox": "wxt -b firefox",
-    "build:firefox": "wxt build -b firefox",
-    "zip": "wxt zip",
-    "zip:firefox": "wxt zip -b firefox"
-  },
-  "browserslist": {
-    "production": [
-      ">0.2%",
-      "not dead",
-      "not op_mini all"
-    ],
-    "development": [
-      "last 1 chrome version",
-      "last 1 firefox version",
-      "last 1 safari version"
-    ]
+    "build:firefox": "wxt build -b firefox && npm run check:build-output -- .output/firefox-mv3",
+    "zip": "wxt zip && npm run check:build-output -- .output/chrome-mv3",
+    "zip:firefox": "wxt zip -b firefox && npm run check:build-output -- .output/firefox-mv3"
   },
   "devDependencies": {
     "@babel/preset-env": "^7.29.14",
@@ -75,6 +65,7 @@
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.13",
     "@types/d3": "^7.4.3",
+    "@types/jest": "^30.0.0",
     "@types/node": "^26.6.7",
     "@types/react": "^19.3.1",
     "@types/react-dom": "^19.3.0",

@@ -24,7 +24,7 @@ test('renders children when open and closes on backdrop click', () => {
     </Sheet>,
   )
   expect(document.body).toHaveTextContent('sheet content')
-  const backdrop = document.body.querySelector('[class*="backdrop"]')
+  const backdrop = document.body.querySelector('[class*="backdrop"]')!
   fireEvent.click(backdrop)
   expect(onClose).toHaveBeenCalledTimes(1)
 })

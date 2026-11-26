@@ -40,7 +40,7 @@ test('renders the metadata icon of an ML-tickered token without native (spoof re
     />,
   )
   expect(
-    queryByTestId('token-icon').querySelector('svg'),
+    queryByTestId('token-icon')!.querySelector('svg'),
   ).not.toBeInTheDocument()
   expect(getByTestId('token-icon-image')).toBeInTheDocument()
 })

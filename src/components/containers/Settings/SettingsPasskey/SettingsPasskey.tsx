@@ -76,7 +76,7 @@ const SettingsPasskey = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accountID, supported])
 
-  const run = async (action) => {
+  const run = async (action: () => Promise<unknown>) => {
     setBusy(true)
     setError('')
     setMessage('')

@@ -124,7 +124,7 @@ test.fixme('dApp bridge: connect approval + signed-request rejection routing', a
     for (let i = 0; i < 40 && !popupPage; i += 1) {
       const pages = context.pages()
       popupPage =
-        pages.find((p) => p !== dappPage && p.url().includes('popup.html')) ??
+        pages.find((p) => p !== dappPage && p.url().includes('wallet.html')) ??
         null
       if (!popupPage) await dappPage.waitForTimeout(500)
     }
@@ -157,7 +157,9 @@ test.fixme('dApp bridge: connect approval + signed-request rejection routing', a
       signPopup =
         pages.find(
           (p) =>
-            p !== dappPage && p.url().includes('popup.html') && p !== popupPage,
+            p !== dappPage &&
+            p.url().includes('wallet.html') &&
+            p !== popupPage,
         ) ?? null
       if (!signPopup) await dappPage.waitForTimeout(500)
     }

@@ -1,4 +1,4 @@
-import { useState, cloneElement, ReactElement } from 'react'
+import { useState, cloneElement, ReactElement, SVGProps } from 'react'
 import styles from './TokenIcon.module.css'
 import { ReactComponent as MlLogo } from '@Assets/images/logo.svg'
 import { ReactComponent as BtcLogo } from '@Assets/images/btc-logo.svg'
@@ -28,7 +28,7 @@ const GRADIENTS: Record<string, { c1: string; c2: string }> = {
   ML: { c1: 'oklch(0.36 0.015 70)', c2: 'oklch(0.26 0.015 70)' },
 }
 
-const LOGOS: Record<string, ReactElement> = {
+const LOGOS: Record<string, ReactElement<SVGProps<SVGSVGElement>>> = {
   BTC: <BtcLogo />,
   ML: <MlLogo />,
 }

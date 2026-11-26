@@ -68,7 +68,7 @@ const SetPassword = ({
     try {
       const validated = await unlockWithPasskey(account.id)
       if (!validated || !validated.addresses) throw new Error('unlock failed')
-      onSubmit(validated.addresses, account.id, account.name)
+      onSubmit && onSubmit(validated.addresses, account.id, account.name)
       return true
     } catch {
       setUnlockingAccount(false)

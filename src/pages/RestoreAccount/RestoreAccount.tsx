@@ -31,7 +31,7 @@ const RestoreAccountPage = () => {
   ) => {
     setCreatingWallet(true)
     let accountID: string | null = null
-    let addresses: Record<string, unknown> = {}
+    let addresses: object = {}
     const data = {
       name: accountName,
       password: accountPassword,

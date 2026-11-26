@@ -21,11 +21,19 @@ In the project directory, you can run:
 ### `npm start`
 
 Runs the extension in development mode with HMR (WXT): build output lives in
-`.output/chrome-mv3` and the browser auto-reloads extension pages when you
+`.output/chrome-mv3-dev` and the browser auto-reloads extension pages when you
 save. Load it once via `chrome://extensions` → _Load unpacked_ →
-`.output/chrome-mv3`.
+`.output/chrome-mv3-dev`.
 
-`npm run start:firefox` does the same for Firefox (`.output/firefox-mv3`).
+`npm run start:firefox` does the same for Firefox (`.output/firefox-mv3-dev`).
+
+### `npm run start:browser`
+
+Same dev server as `npm start`, and also opens the wallet UI as a regular page
+in a browser tab at [http://localhost:3000](http://localhost:3000) (it
+redirects to `/src/entrypoints/index.html`). Extension-only features, such as
+dApp approvals routed through the background, need the loaded extension. Set
+`BROWSER=none` to skip opening the tab.
 
 ### `npm test`
 

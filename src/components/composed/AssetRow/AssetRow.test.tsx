@@ -44,7 +44,7 @@ test('marks authority rows and disabled rows with their tags and styles', () => 
   )
   expect(screen.getByText('Issuer')).toBeInTheDocument()
   expect(screen.getByText('Sync issue')).toBeInTheDocument()
-  expect(container.firstChild.className).toContain('disabled')
+  expect((container.firstChild as HTMLElement).className).toContain('disabled')
 })
 
 test('Mintlayer coin (type "coin") has no Token tag', () => {

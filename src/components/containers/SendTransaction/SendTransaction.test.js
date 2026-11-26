@@ -169,7 +169,9 @@ const renderSendMlTransaction = (props = {}) => {
                 {...currentProps}
                 setFormValidity={setFormValidity}
                 onSendTransaction={() => {}}
-                confirmTransaction={() => Promise.resolve()}
+                confirmTransaction={
+                  currentProps.confirmTransaction ?? (() => Promise.resolve())
+                }
               />
             </MintlayerContext.Provider>
           </TransactionProvider>
@@ -196,8 +198,29 @@ const renderSendMlTransaction = (props = {}) => {
     await fillField('amount', amount)
   }
 
-  return { setFormValidity, rerenderWith, fillForm }
+  return { setFormValidity, rerenderWith, fillForm, container: view.container }
 }
+
+test('a failed ML send keeps the entered address and amount', async () => {
+  const confirmTransaction = jest.fn(() =>
+    Promise.reject(new Error('broadcast failed')),
+  )
+  const { fillForm, container } = renderSendMlTransaction({
+    confirmTransaction,
+  })
+  await fillForm('12')
+
+  await act(async () => {
+    fireEvent.click(screen.getByText('Send'))
+  })
+
+  expect(confirmTransaction).toHaveBeenCalledTimes(1)
+  expect(await screen.findByText('broadcast failed')).toBeInTheDocument()
+  expect(container.querySelector('#address').value).toBe(
+    'mtc1qydxtnueeh3g8ge8mmp9rmgu6u468a2frqrzr9ka',
+  )
+  expect(container.querySelector('#amount').value).toBe('12')
+})
 
 test('token send with sufficient token and ML balances proceeds once the fee arrives', async () => {
   const { setFormValidity, rerenderWith, fillForm } = renderSendMlTransaction()

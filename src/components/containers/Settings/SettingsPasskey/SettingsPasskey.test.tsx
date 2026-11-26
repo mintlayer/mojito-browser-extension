@@ -1,6 +1,6 @@
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 
-import SettingsPasskey from './SettingsPasskey.tsx'
+import SettingsPasskey from './SettingsPasskey'
 import { AccountContext } from '@Contexts'
 import { Account } from '@Entities'
 import * as Passkey from '../../../../services/Crypto/Passkey/Passkey'

@@ -1,4 +1,10 @@
-import React, { useState, useEffect, useContext, useRef } from 'react'
+import React, {
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useContext,
+  useRef,
+} from 'react'
 import ReactDOM from 'react-dom/client'
 import {
   MemoryRouter,
@@ -80,7 +86,7 @@ document.title =
 const root = ReactDOM.createRoot(document.getElementById('root'))
 
 const isExtendedView =
-  window.location.href.includes('popup.html') ||
+  window.location.href.includes('wallet.html') ||
   [':300', ':800'].some((port) => window.location.href.includes(port))
 
 if (isExtendedView) {
@@ -194,6 +200,7 @@ const App = () => {
 
   useEffect(() => {
     const accountUnlocked = isAccountUnlocked(true)
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setUnlocked(accountUnlocked)
     accountUnlocked && isConnectionAvailable(accountUnlocked)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -210,34 +217,6 @@ const App = () => {
     storage,
     handlePendingRequestRef,
   )
-
-  useEffect(() => {
-    let cancelled = false
-    if (storage && windows) {
-      // Read THIS window's pending request. Approval requests are keyed by
-      // window id, so two approval windows can never read (and approve)
-      // each other's request. The id is recorded BEFORE the read is issued,
-      // in the same synchronous step: that binds the storage.onChanged
-      // listener to this window from that point on — a write that landed
-      // earlier is seen by this read, one that lands later by the listener.
-      windows.getCurrent((win) => {
-        if (cancelled || !win) return
-        ownWindowIdRef.current = win.id
-        const key = `pendingRequest:${win.id}`
-        storage.local.get([key], (data) => {
-          if (cancelled) return
-          const pendingRequest = data?.[key]
-          if (pendingRequest) {
-            handlePendingRequest(pendingRequest)
-          }
-        })
-      })
-    }
-    return () => {
-      cancelled = true
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [addresses, isAccountUnlocked, navigate])
 
   const handledRequestIds = useRef(new Set())
 
@@ -376,10 +355,37 @@ const App = () => {
   }
 
   // keep a stable handle for listeners registered once
-  // NOTE: assigned AFTER handlePendingRequest is declared — assigning above
-  // the function declaration hits the temporal dead zone and crashes the
-  // panel on every render.
-  handlePendingRequestRef.current = handlePendingRequest
+  useLayoutEffect(() => {
+    handlePendingRequestRef.current = handlePendingRequest
+  })
+
+  useEffect(() => {
+    let cancelled = false
+    if (storage && windows) {
+      // Read THIS window's pending request. Approval requests are keyed by
+      // window id, so two approval windows can never read (and approve)
+      // each other's request. The id is recorded BEFORE the read is issued,
+      // in the same synchronous step: that binds the storage.onChanged
+      // listener to this window from that point on — a write that landed
+      // earlier is seen by this read, one that lands later by the listener.
+      windows.getCurrent((win) => {
+        if (cancelled || !win) return
+        ownWindowIdRef.current = win.id
+        const key = `pendingRequest:${win.id}`
+        storage.local.get([key], (data) => {
+          if (cancelled) return
+          const pendingRequest = data?.[key]
+          if (pendingRequest) {
+            handlePendingRequest(pendingRequest)
+          }
+        })
+      })
+    }
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [addresses, isAccountUnlocked, navigate])
 
   useEffect(() => {
     const extendPath = LocalStorageService.getItem('extendPath')

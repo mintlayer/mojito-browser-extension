@@ -19,9 +19,9 @@ const CreateRestorePage = () => {
     window.open(
       typeof browser !== 'undefined'
         ? // eslint-disable-next-line no-undef
-          browser.runtime.getURL('popup.html')
+          browser.runtime.getURL('wallet.html')
         : // eslint-disable-next-line no-undef
-          chrome.runtime.getURL('popup.html'),
+          chrome.runtime.getURL('wallet.html'),
       '_blank',
       LocalStorageService.setItem('extendPath', dest),
     )

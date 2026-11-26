@@ -25,7 +25,7 @@ const AddressField = ({
   let addressErrorMessage = ''
   let label = 'Recipient address'
   let networkLabel = ''
-  let validity = () => true
+  let validity = () => false
 
   if (walletType.chain === 'bitcoin') {
     networkLabel = 'Bitcoin network'

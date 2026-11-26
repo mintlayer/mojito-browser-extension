@@ -67,8 +67,8 @@ const Navigation = ({ toggleMenu = true }: NavigationProps) => {
   const expandHandler = () => {
     window.open(
       typeof browser !== 'undefined'
-        ? browser.runtime.getURL('popup.html')
-        : chrome.runtime.getURL('popup.html'),
+        ? browser.runtime.getURL('wallet.html')
+        : chrome.runtime.getURL('wallet.html'),
       '_blank',
     )
   }

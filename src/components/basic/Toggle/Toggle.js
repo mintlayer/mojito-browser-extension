@@ -4,7 +4,13 @@ import { useDepsChanged } from '@Hooks'
 
 import './Toggle.css'
 
-const Toggle = ({ label, name, toggled = false, checked, onClick }) => {
+const Toggle = ({
+  label,
+  name,
+  toggled = false,
+  checked = undefined,
+  onClick,
+}) => {
   const [isToggled, toggle] = useState(toggled)
   const isControlled = checked !== undefined
   const generatedId = useId()

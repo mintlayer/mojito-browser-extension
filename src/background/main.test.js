@@ -3486,7 +3486,7 @@ describe('background service worker', () => {
         cb([
           { id: 1, url: 'https://bridge.example/' },
           { id: 2, url: 'chrome://settings/' },
-          { id: 3, url: `chrome-extension://${EXT_ID}/popup.html` },
+          { id: 3, url: `chrome-extension://${EXT_ID}/wallet.html` },
           { id: 4, url: 'about:blank' },
           { id: 5, url: 'file:///home/user/page.html' },
         ]),
