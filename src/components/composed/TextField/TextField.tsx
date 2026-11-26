@@ -1,6 +1,7 @@
-import { ReactNode, useId, useEffect, useState, ChangeEvent } from 'react'
+import { ReactNode, useId, useState, ChangeEvent } from 'react'
 
 import { Input, Error } from '@BasicComponents'
+import { useDepsChanged } from '@Hooks'
 import { VerticalGroup } from '@LayoutComponents'
 
 import styles from './TextField.module.css'
@@ -39,17 +40,16 @@ const TextField = ({
   bigGap = false,
 }: TextFieldProps) => {
   const inputId = useId()
-  const [isPristine, setIsPristine] = useState(true)
-  const [fieldValidity, setFieldValidity] = useState<string | null>(null)
+  const [isPristine, setIsPristine] = useState(pristinity)
+  const pristinityChanged = useDepsChanged([pristinity])
+  if (pristinityChanged) setIsPristine(pristinity)
 
-  useEffect(() => {
-    if (isPristine || validity === null || validity === undefined) return
-    validity ? setFieldValidity('valid') : setFieldValidity('invalid')
-  }, [validity, isPristine])
-
-  useEffect(() => {
-    setIsPristine(pristinity)
-  }, [pristinity])
+  const fieldValidity =
+    isPristine || validity === null || validity === undefined
+      ? null
+      : validity
+        ? 'valid'
+        : 'invalid'
 
   const setPristineState = () => setIsPristine(false)
 

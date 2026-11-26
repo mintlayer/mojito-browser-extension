@@ -9,6 +9,7 @@ import { CenteredLayout } from '@LayoutComponents'
 import { BTC, Format, NumbersHelper } from '@Helpers'
 import { AccountContext, SettingsContext } from '@Contexts'
 import { AppInfo } from '@Constants'
+import { useDepsChanged } from '@Hooks'
 
 import AddressField from './AddressField'
 import AmountField from './AmountField'
@@ -153,7 +154,7 @@ const SendBtcTransaction = ({
     [fee, amountInCrypto],
   )
 
-  useEffect(() => {
+  const validateAmount = () => {
     const validity = originalAmount && AppInfo.amountRegex.test(originalAmount)
     const maxValue = new Decimal(
       BTC.convertBtcToSatoshi(
@@ -178,15 +179,21 @@ const SendBtcTransaction = ({
       setAmountValidity(true)
       setPassErrorMessage('')
     }
-  }, [
-    totalFeeCrypto,
-    amountInCrypto,
-    maxValueInToken,
-    amountInFiat,
-    originalAmount,
-    setAmountValidity,
-    transactionMode,
-  ])
+  }
+
+  const amountInputsChanged = useDepsChanged(
+    [
+      totalFeeCrypto,
+      amountInCrypto,
+      maxValueInToken,
+      amountInFiat,
+      originalAmount,
+      setAmountValidity,
+      transactionMode,
+    ],
+    { onMount: true },
+  )
+  if (amountInputsChanged) validateAmount()
 
   const sendTransactionButtonTitle = 'Send'
 

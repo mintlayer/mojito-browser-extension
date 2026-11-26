@@ -1,5 +1,5 @@
 /* eslint-disable no-undef */
-import { ReactNode, useContext, useEffect, useState } from 'react'
+import { ReactNode, useContext, useState } from 'react'
 import { useNavigate, useLocation } from 'react-router'
 
 import { ReactComponent as LogoutImg } from '@Assets/images/icon-logout.svg'
@@ -12,6 +12,7 @@ import { ReactComponent as HomeImg } from '@Assets/images/icon-home.svg'
 import { APP_VERSION } from '@Version'
 
 import { AccountContext, MintlayerContext } from '@Contexts'
+import { useRouteUnlocked } from '@Hooks'
 
 import styles from './Navigation.module.css'
 
@@ -29,7 +30,6 @@ interface NavigationProps {
 }
 
 const Navigation = ({ toggleMenu = true }: NavigationProps) => {
-  const [unlocked, setUnlocked] = useState(false)
   const [navigationItemID, setNavigationItemID] = useState<number | null>(null)
   const navigate = useNavigate()
   const location = useLocation()
@@ -42,18 +42,13 @@ const Navigation = ({ toggleMenu = true }: NavigationProps) => {
     setSliderMenuOpen,
   } = useContext(AccountContext)
   const { setAllDataFetching } = useContext(MintlayerContext)
+  const unlocked = useRouteUnlocked(location.pathname, isAccountUnlocked)
 
   // `unlocked` is a route-change snapshot: an in-page auto-lock clears the
   // session (addresses) BETWEEN route changes, so the menu must react to
   // the live context state too — a locked wallet must not keep showing the
   // logged-in nav list just because its route has not changed.
   const sessionActive = unlocked && !!addresses
-
-  useEffect(() => {
-    const accountUnlocked = isAccountUnlocked()
-    setUnlocked(accountUnlocked)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [location.pathname])
 
   const toggleSliderMenu = () => {
     if (!toggleMenu) return

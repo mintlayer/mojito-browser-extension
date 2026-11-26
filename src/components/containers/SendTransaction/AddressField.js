@@ -4,6 +4,7 @@ import { validate } from 'wallet-address-validator'
 import { Input } from '@BasicComponents'
 import { AppInfo } from '@Constants'
 import { ML } from '@Helpers'
+import { useDepsChanged } from '@Hooks'
 
 import styles from './AddressField.module.css'
 
@@ -24,7 +25,7 @@ const AddressField = ({
   let addressErrorMessage = ''
   let label = 'Recipient address'
   let networkLabel = ''
-  let validity = true
+  let validity = () => true
 
   if (walletType.chain === 'bitcoin') {
     networkLabel = 'Bitcoin network'
@@ -67,22 +68,34 @@ const AddressField = ({
   const [message, setMessage] = useState(errorMessage)
   const [isValid, setIsValid] = useState(true)
 
-  const changeHandle = (ev) => {
-    setValue(ev.target.value)
-    const isValueValid = validity(ev.target.value)
+  const applyAddress = (address) => {
+    setValue(address)
+    const isValueValid = validity(address)
     setIsValid(isValueValid)
-    setAddressValidity(isValueValid)
     setMessage(isValueValid ? undefined : addressErrorMessage)
+    return isValueValid
+  }
+
+  const changeHandle = (ev) => {
+    const isValueValid = applyAddress(ev.target.value)
+    setAddressValidity(isValueValid)
     addressChanged && addressChanged(ev)
   }
-  useEffect(() => {
-    preEnterAddress && changeHandle({ target: { value: preEnterAddress } })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [preEnterAddress])
+
+  const preEnterAddressChanged = useDepsChanged([preEnterAddress], {
+    onMount: true,
+  })
+  if (preEnterAddressChanged && preEnterAddress) applyAddress(preEnterAddress)
+
+  const errorMessageChanged = useDepsChanged([errorMessage], { onMount: true })
+  if (errorMessageChanged) setMessage(errorMessage)
 
   useEffect(() => {
-    setMessage(errorMessage)
-  }, [errorMessage, setMessage])
+    if (!preEnterAddress) return
+    setAddressValidity(validity(preEnterAddress))
+    addressChanged && addressChanged({ target: { value: preEnterAddress } })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preEnterAddress])
 
   return (
     <div className={styles.field}>

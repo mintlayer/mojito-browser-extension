@@ -17,7 +17,7 @@ module.exports = {
     '\\.[jt]sx?$': 'babel-jest',
   },
   transformIgnorePatterns: [
-    'node_modules/(?!(react-router|react-router-dom|@remix-run|date-fns|konva|react-konva|@mintlayer)/)',
+    'node_modules/(?!(react-router|react-router-dom|@remix-run|date-fns|konva|react-konva|@mintlayer|@noble)/)',
   ],
   moduleNameMapper: {
     '^.+\\.svg$': '<rootDir>/src/tests/mock/svgMock.js',

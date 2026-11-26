@@ -276,6 +276,7 @@ const BitcoinProvider = ({ value: propValue, children }) => {
     if (identityChanged) {
       Electrum.cancelAllRequests()
     }
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setCurrentBlockHeight(onlineHeight)
     const getData = async () => {
       await fetchAllData()
@@ -306,6 +307,7 @@ const BitcoinProvider = ({ value: propValue, children }) => {
 
   useEffect(() => {
     if (networkType !== currentNetworkType) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       fetchAllData(true)
     }
     // Only re-run on actual network changes; a dependency-less effect would

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useState } from 'react'
 import { InputBTC } from '@BasicComponents'
 import { useParams } from 'react-router'
 
@@ -40,7 +40,7 @@ const CryptoFiatField = ({
       ? parsedValueInToken - totalFeeInCrypto
       : parsedValueInToken
   const finalMaxValue = Number.isFinite(rawMaxValue) ? rawMaxValue : 0
-  const [maxCryptoValue, setMaxCryptoValue] = useState(finalMaxValue)
+  const maxCryptoValue = finalMaxValue < 0 ? parsedValueInToken : finalMaxValue
   const { coinType } = useParams()
 
   const [value, setValue] = useState(inputValue)
@@ -50,11 +50,6 @@ const CryptoFiatField = ({
     : 'Amount set is bigger than this wallet balance.'
   const amountFormatErrorMessage = 'Amount format is invalid. Use 0.00 instead.'
   const zeroErrorMessage = 'Amount must be greater than 0.'
-
-  useEffect(() => {
-    const maxValue = finalMaxValue < 0 ? parsedValueInToken : finalMaxValue
-    setMaxCryptoValue(maxValue)
-  }, [finalMaxValue, parsedValueInToken])
 
   if (!transactionData) return null
 

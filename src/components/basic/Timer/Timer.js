@@ -1,9 +1,12 @@
-import React, { useEffect, useRef } from 'react'
+import React, { useEffect, useLayoutEffect, useRef } from 'react'
 
 const Timer = ({ onTimerEnd, repeat, duration }) => {
   const timerIdRef = useRef(null)
   const onTimerEndRef = useRef(onTimerEnd)
-  onTimerEndRef.current = onTimerEnd
+
+  useLayoutEffect(() => {
+    onTimerEndRef.current = onTimerEnd
+  }, [onTimerEnd])
 
   const clearTimer = () => {
     clearTimeout(timerIdRef.current)

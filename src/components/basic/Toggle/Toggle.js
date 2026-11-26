@@ -1,4 +1,7 @@
-import { useEffect, useId, useState } from 'react'
+import { useId, useState } from 'react'
+
+import { useDepsChanged } from '@Hooks'
+
 import './Toggle.css'
 
 const Toggle = ({ label, name, toggled = false, checked, onClick }) => {
@@ -7,9 +10,8 @@ const Toggle = ({ label, name, toggled = false, checked, onClick }) => {
   const generatedId = useId()
   const inputId = name ?? generatedId
 
-  useEffect(() => {
-    toggle(toggled)
-  }, [toggled])
+  const toggledChanged = useDepsChanged([toggled])
+  if (toggledChanged) toggle(toggled)
 
   const isChecked = isControlled ? checked : isToggled
 

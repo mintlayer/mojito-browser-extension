@@ -1,11 +1,11 @@
-import { useState, useContext, useEffect } from 'react'
+import { useState, useContext } from 'react'
 
 import { Loading, TextField } from '@ComposedComponents'
 import { Button, Error } from '@BasicComponents'
 import { CenteredLayout, VerticalGroup } from '@LayoutComponents'
 import { AppInfo } from '@Constants'
 import { ML as MlHelpers } from '@Helpers'
-import { useFillOrder } from '@Hooks'
+import { useDepsChanged, useFillOrder } from '@Hooks'
 import { AccountContext, SettingsContext } from '@Contexts'
 
 import './ManualSwap.css'
@@ -22,11 +22,19 @@ const ManualSwap = () => {
   const [destinationAddressValidity, setDestinationAddressValidity] =
     useState(false)
   const [txErrorMessage, setTxErrorMessage] = useState(null)
-  const [isFormValid, setIsFormValid] = useState(false)
   const [fieldPristinity, setFieldPristinity] = useState(true)
   const [loading, setLoading] = useState(false)
   const inputExtraClasses = ['swap-order-input']
   const loadingExtraClasses = ['loading-big']
+
+  const isFormValid =
+    orderIdValidity && amountValidity && destinationAddressValidity
+  const validityChanged = useDepsChanged([
+    orderIdValidity,
+    amountValidity,
+    destinationAddressValidity,
+  ])
+  if (validityChanged && isFormValid) setTxErrorMessage(null)
 
   const onSubmit = async (event) => {
     event.preventDefault()
@@ -99,15 +107,6 @@ const ManualSwap = () => {
     setDestinationAddressValidity(isValid)
     setDestinationAddress(value)
   }
-
-  useEffect(() => {
-    const isValid =
-      orderIdValidity && amountValidity && destinationAddressValidity
-    setIsFormValid(isValid)
-    if (isValid) {
-      setTxErrorMessage(null)
-    }
-  }, [orderIdValidity, amountValidity, destinationAddressValidity])
 
   return (
     <div className="manual-swap">

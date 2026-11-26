@@ -53,7 +53,7 @@ const friendlyError = (e: unknown): string => {
 
 const SettingsPasskey = () => {
   const { accountID } = useContext(AccountContext)
-  const [supported, setSupported] = useState(null)
+  const [supported, setSupported] = useState<boolean | null>(null)
   const [enrolled, setEnrolled] = useState(false)
   const [password, setPassword] = useState('')
   const [message, setMessage] = useState('')
@@ -61,7 +61,9 @@ const SettingsPasskey = () => {
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
-    setSupported(Passkey.isSupported())
+    Passkey.isSupported()
+      .then(setSupported)
+      .catch(() => setSupported(false))
   }, [])
 
   const refreshEnrolled = () => {

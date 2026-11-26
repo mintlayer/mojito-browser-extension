@@ -97,6 +97,7 @@ const SendMlTransactionPage = () => {
       !(transactionInformation?.to.length > 0) ||
       !(transactionInformation?.amount > 0)
     ) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setFeeLoading(false)
       return
     }

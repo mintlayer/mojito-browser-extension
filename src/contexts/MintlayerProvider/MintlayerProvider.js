@@ -12,6 +12,7 @@ import { AppInfo } from '@Constants'
 import { ML, isAbortError } from '@Helpers'
 import { Mintlayer } from '@APIs'
 import { LocalStorageService } from '@Storage'
+import useDepsChanged from 'src/hooks/UseDepsChanged/useDepsChanged'
 
 const MintlayerContext = createContext()
 
@@ -638,6 +639,7 @@ const MintlayerProvider = ({ value: propValue, children }) => {
     if (networkType !== currentNetworkType) {
       // Supersede any in-flight requests started for the old network.
       Mintlayer.cancelAllRequests()
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setOrdersPairInfo([])
       setMlDelegationList([])
       setMlDelegationsBalance(0)
@@ -647,16 +649,23 @@ const MintlayerProvider = ({ value: propValue, children }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [networkType, currentNetworkType, addresses])
 
-  useEffect(() => {
+  const accountChanged = useDepsChanged([accountID])
+  if (accountChanged) {
     setOrdersPairInfo([])
     setMlDelegationList([])
     setMlDelegationsBalance(0)
-  }, [accountID])
+  }
+
+  const heightInputsChanged = useDepsChanged([
+    onlineHeight,
+    accountID,
+    networkType,
+  ])
+  if (heightInputsChanged) setCurrentHeight(onlineHeight)
 
   useEffect(() => {
     // No cancelAllRequests() here: it would abort requests the network
     // effect just started; fetchAllData's own mutex serializes runs.
-    setCurrentHeight(onlineHeight)
     const getData = async () => {
       await fetchAllData()
       await fetchDelegations(addresses)

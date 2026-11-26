@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 
 import SettingsPasskey from './SettingsPasskey.tsx'
 import { AccountContext } from '@Contexts'
@@ -43,19 +43,31 @@ const typePassword = async (password: string) => {
 
 beforeEach(() => {
   jest.clearAllMocks()
-  mockedPasskey.mockReturnValue(true)
+  mockedPasskey.mockResolvedValue(true)
   mockedGetPasskeyBlob.mockResolvedValue(null)
 })
 
 describe('SettingsPasskey', () => {
   describe('when passkeys are not supported', () => {
-    it('renders nothing', () => {
-      mockedPasskey.mockReturnValue(false)
+    it('renders nothing', async () => {
+      mockedPasskey.mockResolvedValue(false)
 
       renderComponent()
+      await act(async () => {})
 
       expect(mockedPasskey).toHaveBeenCalledTimes(1)
       expect(screen.queryByTestId('settings-passkey')).not.toBeInTheDocument()
+      expect(mockedGetPasskeyBlob).not.toHaveBeenCalled()
+    })
+
+    it('renders nothing when the support check fails', async () => {
+      mockedPasskey.mockRejectedValue(new Error('NotAllowedError'))
+
+      renderComponent()
+      await act(async () => {})
+
+      expect(screen.queryByTestId('settings-passkey')).not.toBeInTheDocument()
+      expect(mockedGetPasskeyBlob).not.toHaveBeenCalled()
     })
   })
 

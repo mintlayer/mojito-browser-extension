@@ -1,4 +1,10 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 
 import { Electrum } from '@APIs'
 import { BTC } from '@Helpers'
@@ -16,6 +22,9 @@ const formatTime = (minutes) => {
   if (minutes <= 60) return `~${minutes} min`
   return `~${Math.ceil(minutes / 60)} hr`
 }
+
+const loadFeeEstimates = async () =>
+  JSON.parse(await Electrum.getFeesEstimates())
 
 const FeeField = ({
   value: parentValue,
@@ -54,27 +63,28 @@ const FeeField = ({
     [setFeeValidity],
   )
 
-  const populateOptions = useCallback(async () => {
+  const populateOptions = useCallback(() => {
     if (fetchingRef.current) return
     fetchingRef.current = true
-    try {
-      const btcFees = await Electrum.getFeesEstimates()
-      const estimates = JSON.parse(btcFees)
-      setEstimatedFees(estimates)
-      const parsedFees = BTC.parseFeesEstimates(estimates)
+    loadFeeEstimates()
+      .then((estimates) => {
+        setEstimatedFees(estimates)
+        const parsedFees = BTC.parseFeesEstimates(estimates)
 
-      setOptions([
-        { key: 'low', value: parsedFees.LOW },
-        { key: 'norm', value: parsedFees.MEDIUM },
-        { key: 'high', value: parsedFees.HIGH },
-      ])
-      setFeesError(false)
-    } catch (error) {
-      console.error('Error fetching fee estimates:', error)
-      setFeesError(true)
-    } finally {
-      fetchingRef.current = false
-    }
+        setOptions([
+          { key: 'low', value: parsedFees.LOW },
+          { key: 'norm', value: parsedFees.MEDIUM },
+          { key: 'high', value: parsedFees.HIGH },
+        ])
+        setFeesError(false)
+      })
+      .catch((error) => {
+        console.error('Error fetching fee estimates:', error)
+        setFeesError(true)
+      })
+      .finally(() => {
+        fetchingRef.current = false
+      })
   }, [])
 
   useEffect(() => {
@@ -82,7 +92,10 @@ const FeeField = ({
   }, [populateOptions])
 
   const parentValueRef = useRef(parentValue)
-  parentValueRef.current = parentValue
+
+  useLayoutEffect(() => {
+    parentValueRef.current = parentValue
+  }, [parentValue])
 
   useEffect(() => {
     const pv = parentValueRef.current

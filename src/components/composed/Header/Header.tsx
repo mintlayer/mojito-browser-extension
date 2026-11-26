@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from 'react'
+import { useContext } from 'react'
 import { useNavigate, useLocation } from 'react-router'
 
 import { ReactComponent as BackImg } from '@Assets/images/icon-arrow-left.svg'
@@ -8,11 +8,11 @@ import { ReactComponent as SettingsImg } from '@Assets/images/icon-settings.svg'
 import { Button, Logo } from '@BasicComponents'
 import { UpdateButton, SliderMenu, Navigation } from '@ComposedComponents'
 import { AccountContext } from '@Contexts'
+import { useRouteUnlocked } from '@Hooks'
 
 import styles from './Header.module.css'
 
 const Header = () => {
-  const [unlocked, setUnlocked] = useState(false)
   const navigate = useNavigate()
   const location = useLocation()
   const {
@@ -22,6 +22,7 @@ const Header = () => {
     setSliderMenuOpen,
     customBackAction,
   } = useContext(AccountContext)
+  const unlocked = useRouteUnlocked(location.pathname, isAccountUnlocked)
 
   // `unlocked` is a route-change snapshot: an in-page auto-lock clears the
   // session (addresses) BETWEEN route changes, so the chrome must react to
@@ -42,12 +43,6 @@ const Header = () => {
   const isCreateRestorePage = location.pathname === '/create-restore'
   // Onboarding welcome screen is self-contained in the new design: no chrome.
   const isBarePage = location.pathname === '/'
-
-  useEffect(() => {
-    const accountUnlocked = isAccountUnlocked()
-    setUnlocked(accountUnlocked)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [location.pathname])
 
   const goBack = () => {
     if (isWalletPage) {

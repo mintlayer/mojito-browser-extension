@@ -401,17 +401,15 @@ export const SignTransactionPage = () => {
     setIsModalOpen(true) // Open the modal
   }
 
-  useEffect(() => {
-    // Initialize transaction state from external state or mocks.
-    // Mocks are dev-only: in production a direct visit with no route state
-    // must bail to the "no pending request" state.
-    const initialState =
-      external_state || (isDevelopment ? MOCKS[selectedMock] : null)
+  // Initialize transaction state from external state or mocks.
+  // Mocks are dev-only: in production a direct visit with no route state
+  // must bail to the "no pending request" state.
+  const initialState =
+    external_state || (isDevelopment ? MOCKS[selectedMock] : null)
 
-    if (!transactionState && initialState) {
-      setTransactionState(initialState)
-    }
-  }, [external_state, selectedMock, transactionState])
+  if (!transactionState && initialState) {
+    setTransactionState(initialState)
+  }
 
   useEffect(() => {
     // SECRET FOR HTLC
@@ -450,6 +448,7 @@ export const SignTransactionPage = () => {
     if (htlcOutputsNeedingSecret.length > 0 && !generatedSecret) {
       try {
         const secretObj = Secret.generateSecretObject()
+        // eslint-disable-next-line react-hooks/set-state-in-effect
         setGeneratedSecret(secretObj.secretHex)
         setGeneratedSecretHash(secretObj.secretHashHex)
 

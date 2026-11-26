@@ -8,6 +8,8 @@ import useOneDayAgoHist from './UseOneDayAgoHist/useOneDayAgoHist'
 import useMediaQuery from './useMediaQuery/useMediaQuery'
 import useFillOrder from './UseFillOrder/useFillOrder'
 import useTokenPrices from './UseTokenPrices/useTokenPrices'
+import useDepsChanged from './UseDepsChanged/useDepsChanged'
+import useRouteUnlocked from './UseRouteUnlocked/useRouteUnlocked'
 
 export {
   useStyleClasses,
@@ -20,4 +22,6 @@ export {
   useMediaQuery,
   useFillOrder,
   useTokenPrices,
+  useDepsChanged,
+  useRouteUnlocked,
 }

@@ -33,7 +33,6 @@ const Counter = ({
     if (reduceMotion || from === value) {
       // sync prop->state sync (documented React "adjust state when props
       // change" pattern) — no animation needed
-      // eslint-disable-next-line react-hooks/set-state-in-effect
       setV(value)
       return
     }

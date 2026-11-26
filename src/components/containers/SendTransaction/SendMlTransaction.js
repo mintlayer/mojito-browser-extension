@@ -8,6 +8,7 @@ import { CenteredLayout } from '@LayoutComponents'
 import { Format, NumbersHelper, ML } from '@Helpers'
 import { AccountContext, SettingsContext } from '@Contexts'
 import { AppInfo } from '@Constants'
+import { useDepsChanged } from '@Hooks'
 import FeesField from './FeesField'
 import AddressField from './AddressField'
 import AmountField from './AmountField'
@@ -46,7 +47,6 @@ const SendMlTransaction = ({
   const [addressTo, setAddressTo] = useState('')
   const [addressValidity, setAddressValidity] = useState(false)
   const [amountValidity, setAmountValidity] = useState(false)
-  const [feeValidity, setFeeValidity] = useState(false)
   const [passErrorMessage, setPassErrorMessage] = useState('')
   const [txErrorMessage, setTxErrorMessage] = useState('')
   const [sendingTransaction, setSendingTransaction] = useState(false)
@@ -87,40 +87,34 @@ const SendMlTransaction = ({
     setAddressTo(e.target.value)
   }
 
-  useEffect(() => {
-    if (preEnterAddress) {
-      setAddressTo(preEnterAddress)
-      const validity =
-        transactionMode === AppInfo.ML_TRANSACTION_MODES.DELEGATION
-          ? ML.isMlPoolIdValid(preEnterAddress, networkType)
-          : transactionMode === AppInfo.ML_TRANSACTION_MODES.STAKING ||
-              transactionMode === AppInfo.ML_TRANSACTION_MODES.WITHDRAW
-            ? ML.isMlDelegationIdValid(preEnterAddress, networkType)
-            : ML.isMlAddressValid(preEnterAddress, networkType)
-      setAddressValidity(validity)
-    }
-  }, [preEnterAddress, transactionMode, networkType])
+  const preEnterAddressInputsChanged = useDepsChanged(
+    [preEnterAddress, transactionMode, networkType],
+    { onMount: true },
+  )
+  if (preEnterAddressInputsChanged && preEnterAddress) {
+    setAddressTo(preEnterAddress)
+    const validity =
+      transactionMode === AppInfo.ML_TRANSACTION_MODES.DELEGATION
+        ? ML.isMlPoolIdValid(preEnterAddress, networkType)
+        : transactionMode === AppInfo.ML_TRANSACTION_MODES.STAKING ||
+            transactionMode === AppInfo.ML_TRANSACTION_MODES.WITHDRAW
+          ? ML.isMlDelegationIdValid(preEnterAddress, networkType)
+          : ML.isMlAddressValid(preEnterAddress, networkType)
+    setAddressValidity(validity)
+  }
+
+  const amountAlwaysValid =
+    (transactionMode === AppInfo.ML_TRANSACTION_MODES.DELEGATION ||
+      transactionMode === AppInfo.ML_TRANSACTION_MODES.NFT_SEND) &&
+    walletType.name === 'Mintlayer'
 
   useEffect(() => {
-    setFeeValidity(true)
-    if (
-      (transactionMode === AppInfo.ML_TRANSACTION_MODES.DELEGATION ||
-        transactionMode === AppInfo.ML_TRANSACTION_MODES.NFT_SEND) &&
-      walletType.name === 'Mintlayer'
-    ) {
-      setAmountValidity(true)
-    }
-    setFormValidity(!!(addressValidity && amountValidity && feeValidity))
-  }, [
-    addressValidity,
-    amountValidity,
-    feeValidity,
-    setFormValidity,
-    transactionMode,
-    walletType,
-  ])
+    setFormValidity(
+      !!(addressValidity && (amountAlwaysValid || amountValidity)),
+    )
+  }, [addressValidity, amountValidity, amountAlwaysValid, setFormValidity])
 
-  useEffect(() => {
+  const validateAmount = () => {
     const validity = originalAmount && AppInfo.amountRegex.test(originalAmount)
     const maxValueDecimal = new Decimal(
       NumbersHelper.floatStringToNumber(maxValueInToken) || 0,
@@ -191,17 +185,23 @@ const SendMlTransaction = ({
       setAmountValidity(true)
       setPassErrorMessage('')
     }
-  }, [
-    totalFeeCrypto,
-    amountInCrypto,
-    maxValueInToken,
-    mlCoinBalance,
-    mlBalanceLoading,
-    walletType,
-    originalAmount,
-    setAmountValidity,
-    transactionMode,
-  ])
+  }
+
+  const amountInputsChanged = useDepsChanged(
+    [
+      totalFeeCrypto,
+      amountInCrypto,
+      maxValueInToken,
+      mlCoinBalance,
+      mlBalanceLoading,
+      walletType,
+      originalAmount,
+      setAmountValidity,
+      transactionMode,
+    ],
+    { onMount: true },
+  )
+  if (amountInputsChanged) validateAmount()
 
   useEffect(() => {
     const amountDecimal = new Decimal(
