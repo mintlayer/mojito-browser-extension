@@ -56,6 +56,7 @@ const getAccount = async (id) => {
 const updateAccount = async (id, updates) => {
   const accounts = await IndexedDB.loadAccounts()
   const account = await IndexedDB.get(accounts, id)
+  if (!account) throw new Error(`Account ${id} no longer exists`)
   const updatedAccount = { ...account, ...updates }
 
   await IndexedDB.update(accounts, updatedAccount)

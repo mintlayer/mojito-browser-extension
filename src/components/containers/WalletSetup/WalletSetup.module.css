@@ -1,0 +1,114 @@
+.panel,
+.grid {
+  margin-top: 18px;
+}
+
+.bank {
+  margin-top: auto;
+  padding: 18px 0 6px;
+}
+
+.chips {
+  margin-top: 6px;
+}
+
+.message {
+  min-height: 18px;
+  margin-top: 8px;
+  font: var(--mo-text-field-error);
+  color: var(--mo-ink-500);
+}
+
+.center {
+  margin-top: 0;
+  text-align: center;
+}
+
+.danger {
+  color: var(--mo-danger);
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 16px 0 12px;
+}
+
+.inputGrid {
+  flex: 0 1 auto;
+  min-height: 120px;
+  overflow-y: auto;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  margin-top: 22px;
+}
+
+.secondField {
+  margin-top: 20px;
+}
+
+.label {
+  margin: 0 0 7px 2px;
+  font: var(--mo-text-field-label);
+  letter-spacing: var(--mo-tracking-field-label);
+  text-transform: var(--mo-case-field-label);
+  color: var(--mo-ink-400);
+}
+
+.field .textInput {
+  width: 100%;
+  height: 54px;
+  padding: 0 16px;
+  border: 1.5px solid var(--mo-border);
+  border-radius: var(--mo-radius-md);
+  background: var(--mo-ink-50);
+  outline: none;
+  font: var(--mo-text-input);
+  color: var(--mo-ink-900);
+  caret-color: var(--mo-accent);
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.field .textInput:focus {
+  border-color: var(--mo-accent);
+  background: var(--mo-surface);
+}
+
+.field .textInput::placeholder {
+  color: var(--mo-ink-400);
+}
+
+.passwordInput div > svg:first-child {
+  display: none;
+}
+
+.passwordInput input[type] {
+  height: 54px;
+  padding-left: 16px;
+  caret-color: var(--mo-accent);
+}
+
+.meter {
+  display: flex;
+  margin-top: 10px;
+}
+
+.presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin-top: 14px;
+}
+
+.note {
+  margin-top: auto;
+  padding: 18px 0 6px;
+}

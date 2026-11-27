@@ -17,7 +17,7 @@ const mockStampWalletLock = jest.fn()
 const mockGetItem = jest.fn()
 const mockSetItem = jest.fn()
 const mockRemoveItem = jest.fn()
-const mockUnlockAccount = jest.fn()
+const mockCheckPassword = jest.fn()
 const mockDeleteAccount = jest.fn()
 const mockLoadAccounts = jest.fn()
 const mockGetAll = jest.fn()
@@ -41,7 +41,7 @@ jest.mock('@Entities', () => ({
   ...jest.requireActual('@Entities'),
   Account: {
     ...jest.requireActual('@Entities').Account,
-    unlockAccount: (...args) => mockUnlockAccount(...args),
+    checkPasswordValidity: (...args) => mockCheckPassword(...args),
     deleteAccount: (...args) => mockDeleteAccount(...args),
   },
 }))
@@ -65,7 +65,7 @@ jest.mock('@Databases', () => {
 const mockContext = {
   logout: jest.fn(),
   verifyAccountsExistence: jest.fn(),
-  deletingAccount: { id: '1', addresses: ['address1'] },
+  deletingAccount: { id: '1', name: 'Savings' },
   setRemoveAccountPopupOpen: jest.fn(),
 }
 
@@ -79,78 +79,199 @@ const memoryRouterFeature = {
   v7_partialHydration: true,
 }
 
+const renderSheet = (context = mockContext) =>
+  render(
+    <BrowserRouter future={memoryRouterFeature}>
+      <AccountContext.Provider value={context}>
+        <MintlayerContext.Provider value={mockMintlayerContext}>
+          <DeleteAccount />
+        </MintlayerContext.Provider>
+      </AccountContext.Provider>
+    </BrowserRouter>,
+  )
+
+const toggles = () => screen.getAllByRole('switch')
+const continueButton = () => screen.getByTestId('delete-wallet-continue')
+
+const toPassword = () => {
+  toggles().forEach((toggle) => fireEvent.click(toggle))
+  fireEvent.click(continueButton())
+}
+
 describe('DeleteAccount', () => {
   beforeEach(() => {
     jest.clearAllMocks()
+    mockCheckPassword.mockResolvedValue(true)
+    mockDeleteAccount.mockResolvedValue(undefined)
+    mockLoadAccounts.mockResolvedValue({})
+    mockGetAll.mockResolvedValue([])
   })
 
-  it('renders initial step correctly', () => {
-    render(
-      <BrowserRouter future={memoryRouterFeature}>
-        <AccountContext.Provider value={mockContext}>
-          <MintlayerContext.Provider value={mockMintlayerContext}>
-            <DeleteAccount />
-          </MintlayerContext.Provider>
-        </AccountContext.Provider>
-        ,
-      </BrowserRouter>,
+  it('asks in a sheet which wallet goes and what it costs', () => {
+    renderSheet()
+
+    expect(screen.getByTestId('delete-wallet-sheet')).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { name: 'Delete this wallet?' }),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Savings')).toBeInTheDocument()
+    expect(screen.getByText(/cannot be opened\s+again/)).toBeInTheDocument()
+    expect(
+      screen.getByText('Sites connected to this wallet lose access to it.'),
+    ).toBeInTheDocument()
+    expect(screen.getByTestId('icon-trash')).toHaveAttribute(
+      'stroke',
+      'var(--mo-accent)',
     )
-    expect(screen.getByText('Delete wallet permanently?')).toBeInTheDocument()
   })
 
-  it('changes step on Delete wallet click after confirming checkboxes', () => {
-    render(
-      <BrowserRouter future={memoryRouterFeature}>
-        <AccountContext.Provider value={mockContext}>
-          <MintlayerContext.Provider value={mockMintlayerContext}>
-            <DeleteAccount />
-          </MintlayerContext.Provider>
-        </AccountContext.Provider>
-        ,
-      </BrowserRouter>,
-    )
-    const checkboxes = screen.getAllByRole('checkbox')
-    fireEvent.click(checkboxes[0])
-    fireEvent.click(checkboxes[1])
-    fireEvent.click(screen.getByText('Delete wallet'))
-    expect(screen.getByText('Delete Wallet')).toBeInTheDocument()
+  it('names a wallet without a name', () => {
+    renderSheet({ ...mockContext, deletingAccount: { id: '2', name: '' } })
+    expect(screen.getByText('Unnamed wallet')).toBeInTheDocument()
   })
 
-  it('calls setRemoveAccountPopupOpen on Cancel click', () => {
-    render(
-      <BrowserRouter future={memoryRouterFeature}>
-        <AccountContext.Provider value={mockContext}>
-          <MintlayerContext.Provider value={mockMintlayerContext}>
-            <DeleteAccount />
-          </MintlayerContext.Provider>
-        </AccountContext.Provider>
-        ,
-      </BrowserRouter>,
-    )
-    fireEvent.click(screen.getByText('Cancel'))
+  it('waits for both acknowledgements', () => {
+    renderSheet()
+
+    expect(
+      toggles().map((toggle) => toggle.getAttribute('aria-label')),
+    ).toEqual([
+      'I have saved the recovery phrase of this wallet',
+      'I understand this cannot be undone',
+    ])
+    expect(continueButton()).toBeDisabled()
+
+    fireEvent.click(toggles()[0])
+    expect(continueButton()).toBeDisabled()
+
+    fireEvent.click(toggles()[1])
+    expect(continueButton()).toBeEnabled()
+
+    fireEvent.click(toggles()[0])
+    expect(continueButton()).toBeDisabled()
+  })
+
+  it('cancels from the button and from the backdrop', () => {
+    renderSheet()
+
+    fireEvent.click(screen.getByTestId('delete-wallet-cancel'))
+    fireEvent.click(document.querySelector('.backdrop'))
+
+    expect(mockContext.setRemoveAccountPopupOpen).toHaveBeenCalledTimes(2)
     expect(mockContext.setRemoveAccountPopupOpen).toHaveBeenCalledWith(false)
   })
 
-  it('disables delete button until both checkboxes are checked', () => {
-    render(
-      <BrowserRouter future={memoryRouterFeature}>
-        <AccountContext.Provider value={mockContext}>
-          <MintlayerContext.Provider value={mockMintlayerContext}>
-            <DeleteAccount />
-          </MintlayerContext.Provider>
-        </AccountContext.Provider>
-        ,
-      </BrowserRouter>,
+  it('asks for the password and goes back to the warning', () => {
+    renderSheet()
+    toPassword()
+
+    expect(
+      screen.getByRole('heading', { name: 'Confirm with your password' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Enter the password of Savings to delete it from this device.',
+      ),
+    ).toBeInTheDocument()
+    const submit = screen.getByTestId('delete-wallet-submit')
+    expect(submit).toHaveAttribute('type', 'submit')
+    expect(submit).toBeDisabled()
+
+    fireEvent.change(screen.getByPlaceholderText('Password'), {
+      target: { value: 'secret' },
+    })
+    expect(submit).toBeEnabled()
+
+    fireEvent.click(screen.getByTestId('delete-wallet-back'))
+    expect(
+      screen.getByRole('heading', { name: 'Delete this wallet?' }),
+    ).toBeInTheDocument()
+    expect(continueButton()).toBeEnabled()
+
+    fireEvent.click(continueButton())
+    expect(screen.getByPlaceholderText('Password')).toHaveValue('')
+  })
+
+  it('does not submit an empty password', () => {
+    renderSheet()
+    toPassword()
+
+    fireEvent.submit(screen.getByTestId('delete-wallet-submit').closest('form'))
+
+    expect(mockCheckPassword).not.toHaveBeenCalled()
+  })
+
+  it('marks a wrong password and clears the mark when typing again', async () => {
+    mockCheckPassword.mockResolvedValueOnce(false)
+    renderSheet()
+    toPassword()
+    const input = screen.getByPlaceholderText('Password')
+    fireEvent.change(input, { target: { value: 'wrong' } })
+
+    fireEvent.click(screen.getByTestId('delete-wallet-submit'))
+
+    expect(await screen.findByText('Incorrect password')).toBeInTheDocument()
+    expect(input).toHaveClass('invalid')
+    expect(mockDeleteAccount).not.toHaveBeenCalled()
+
+    fireEvent.change(input, { target: { value: 'wrong2' } })
+    expect(screen.getByTestId('delete-wallet-error')).toBeEmptyDOMElement()
+    expect(input).not.toHaveClass('invalid')
+  })
+
+  it('frees the sheet when the password cannot be checked', async () => {
+    mockCheckPassword.mockRejectedValueOnce(new Error('worker failed'))
+    renderSheet()
+    toPassword()
+    fireEvent.change(screen.getByPlaceholderText('Password'), {
+      target: { value: 'secret' },
+    })
+
+    fireEvent.click(screen.getByTestId('delete-wallet-submit'))
+
+    expect(await screen.findByTestId('delete-wallet-error')).toHaveTextContent(
+      'Something went wrong while deleting your wallet. Please try again.',
     )
-    const deleteBtn = screen.getByText('Delete wallet').closest('button')
-    expect(deleteBtn).toBeDisabled()
+    expect(errorSpy).toHaveBeenCalledWith(new Error('worker failed'))
+    expect(mockDeleteAccount).not.toHaveBeenCalled()
+    expect(mockContext.logout).not.toHaveBeenCalled()
+    expect(screen.getByTestId('delete-wallet-submit')).toBeEnabled()
+    expect(screen.getByTestId('delete-wallet-submit')).toHaveTextContent(
+      'Delete wallet',
+    )
 
-    const checkboxes = screen.getAllByRole('checkbox')
-    fireEvent.click(checkboxes[0])
-    expect(deleteBtn).toBeDisabled()
+    fireEvent.click(document.querySelector('.backdrop'))
+    expect(mockContext.setRemoveAccountPopupOpen).toHaveBeenCalledWith(false)
+  })
 
-    fireEvent.click(checkboxes[1])
-    expect(deleteBtn).not.toBeDisabled()
+  it('locks the sheet while deleting and closes it when done', async () => {
+    let finish
+    mockDeleteAccount.mockReturnValueOnce(new Promise((r) => (finish = r)))
+    renderSheet()
+    toPassword()
+    fireEvent.change(screen.getByPlaceholderText('Password'), {
+      target: { value: 'secret' },
+    })
+
+    fireEvent.click(screen.getByTestId('delete-wallet-submit'))
+
+    expect(await screen.findByText('Deleting…')).toBeInTheDocument()
+    expect(screen.getByTestId('delete-wallet-submit')).toBeDisabled()
+    expect(screen.getByTestId('delete-wallet-back')).toBeDisabled()
+    fireEvent.click(document.querySelector('.backdrop'))
+    fireEvent.submit(screen.getByTestId('delete-wallet-submit').closest('form'))
+    expect(mockContext.setRemoveAccountPopupOpen).not.toHaveBeenCalled()
+    expect(mockCheckPassword).toHaveBeenCalledTimes(1)
+
+    finish()
+    await waitFor(() =>
+      expect(mockContext.setRemoveAccountPopupOpen).toHaveBeenCalledWith(false),
+    )
+    expect(mockDeleteAccount).toHaveBeenCalledWith('1')
+    expect(mockContext.logout).toHaveBeenCalledTimes(1)
+    expect(mockContext.verifyAccountsExistence).toHaveBeenCalledTimes(1)
+    expect(mockMintlayerContext.setAllDataFetching).toHaveBeenCalledWith(false)
+    expect(window.location.pathname).toBe('/')
   })
 })
 
@@ -191,23 +312,19 @@ describe('DeleteAccount delete → grant revocation (logout notify)', () => {
 
   // Step 1 (confirmations) → step 2 (password) → submit.
   const submitDeleteFlow = () => {
-    const checkboxes = screen.getAllByRole('checkbox')
-    fireEvent.click(checkboxes[0])
-    fireEvent.click(checkboxes[1])
-    fireEvent.click(screen.getByText('Delete wallet'))
+    screen.getAllByRole('switch').forEach((toggle) => fireEvent.click(toggle))
+    fireEvent.click(screen.getByTestId('delete-wallet-continue'))
     fireEvent.change(screen.getByPlaceholderText('Password'), {
       target: { value: 'password1234' },
     })
-    fireEvent.click(screen.getByTestId('login-password-submit'))
+    fireEvent.click(screen.getByTestId('delete-wallet-submit'))
   }
 
   beforeEach(() => {
     // this describe has its own mock wiring: clear the calls the first
     // describe's tests accumulated, then set the happy-path defaults
     jest.clearAllMocks()
-    mockUnlockAccount.mockResolvedValue({
-      addresses: { mlAddress: 'addr' },
-    })
+    mockCheckPassword.mockResolvedValue(true)
     mockLoadAccounts.mockResolvedValue({})
     mockGetAll.mockResolvedValue([])
   })
@@ -260,24 +377,22 @@ describe('DeleteAccount delete → grant revocation (logout notify)', () => {
     expect(mockStampWalletLock).not.toHaveBeenCalled()
     expect(mockRemoveItem).not.toHaveBeenCalled()
 
-    // Back gives a fresh password form (SetPassword's own loading state is
-    // gone) and a successful retry completes the revocation
-    fireEvent.click(screen.getByText('Back'))
-    fireEvent.change(await screen.findByPlaceholderText('Password'), {
-      target: { value: 'password1234' },
-    })
+    // the form is usable again and a successful retry completes the
+    // revocation
+    expect(screen.getByTestId('delete-wallet-submit')).toBeEnabled()
     mockDeleteAccount.mockResolvedValueOnce(undefined)
-    fireEvent.click(screen.getByTestId('login-password-submit'))
+    fireEvent.click(screen.getByTestId('delete-wallet-submit'))
     await waitFor(() => expect(mockNotifyWalletLocked).toHaveBeenCalledTimes(1))
   })
 
   it('a wrong password starts no delete and revokes nothing', async () => {
-    mockUnlockAccount.mockRejectedValueOnce(new Error('bad password'))
+    mockCheckPassword.mockResolvedValueOnce(false)
 
     renderDeleteFlow()
     submitDeleteFlow()
 
     await screen.findByText('Incorrect password')
+    expect(mockCheckPassword).toHaveBeenCalledWith('acc-1', 'password1234')
     expect(mockDeleteAccount).not.toHaveBeenCalled()
     expect(mockNotifyWalletLocked).not.toHaveBeenCalled()
     expect(mockStampWalletLock).not.toHaveBeenCalled()

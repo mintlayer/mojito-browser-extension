@@ -1,0 +1,37 @@
+.panel {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.veil {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 0 30px;
+  border-radius: 20px;
+  background: var(--mo-veil-bg);
+  -webkit-backdrop-filter: blur(7px);
+  backdrop-filter: blur(7px);
+}
+
+.veilIcon {
+  flex-shrink: 0;
+}
+
+.warning {
+  font: var(--mo-text-hint);
+  color: var(--mo-ink-600);
+  text-align: center;
+}
+
+.veil .reveal {
+  flex-shrink: 0;
+  height: 46px;
+  padding: 0 22px;
+  font: var(--mo-text-button);
+  letter-spacing: var(--mo-tracking-button);
+}

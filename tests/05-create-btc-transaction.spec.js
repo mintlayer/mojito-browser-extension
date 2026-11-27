@@ -14,7 +14,7 @@ beforeEach(async ({ page: newPage }) => {
 test('Create BTC transaction', async () => {
   test.setTimeout(300000)
   // Dashboard → Bitcoin asset page → Send form (current UI navigation)
-  await page.getByText('Bitcoin (BTC)').click()
+  await page.getByTestId('crypto-item').filter({ hasText: 'Bitcoin' }).click()
   await page.getByRole('button', { name: 'Send' }).click()
   await expect(page.getByText('Recipient address')).toBeVisible()
 

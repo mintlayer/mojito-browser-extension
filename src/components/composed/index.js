@@ -32,7 +32,20 @@ import WalletCard from './WalletCard/WalletCard'
 import BeSheet from './BeSheet/BeSheet'
 import TxRow from './TxRow/TxRow'
 import AssetRow from './AssetRow/AssetRow'
+import TrustBadgeRow from './TrustBadgeRow/TrustBadgeRow.tsx'
+import LegalFooter from './LegalFooter/LegalFooter.tsx'
+import AccountHeader from './AccountHeader/AccountHeader.tsx'
+import BalanceSummary from './BalanceSummary/BalanceSummary.tsx'
+import SettingsRow from './SettingsRow/SettingsRow.tsx'
+import ChoiceSheet from './ChoiceSheet/ChoiceSheet.tsx'
 
+import StepScreen from './StepScreen/StepScreen.tsx'
+import SecurityNote from './SecurityNote/SecurityNote.tsx'
+import SeedWordGrid from './SeedWordGrid/SeedWordGrid.tsx'
+import SeedPhrasePanel from './SeedPhrasePanel/SeedPhrasePanel.tsx'
+import WordBank from './WordBank/WordBank.tsx'
+import SeedInputGrid from './SeedInputGrid/SeedInputGrid.tsx'
+import WalletReady from './WalletReady/WalletReady.tsx'
 export {
   Balance,
   LineChart,
@@ -68,4 +81,17 @@ export {
   BeSheet,
   TxRow,
   AssetRow,
+  TrustBadgeRow,
+  LegalFooter,
+  AccountHeader,
+  BalanceSummary,
+  SettingsRow,
+  ChoiceSheet,
+  StepScreen,
+  SecurityNote,
+  SeedWordGrid,
+  SeedPhrasePanel,
+  WordBank,
+  SeedInputGrid,
+  WalletReady,
 }

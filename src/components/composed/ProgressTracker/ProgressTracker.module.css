@@ -1,32 +1,38 @@
 .progressTracker {
   display: flex;
-  gap: 20px;
+  gap: 5px;
   justify-content: space-between;
   width: 100%;
   min-height: max-content;
   margin: 2rem 0;
-  color: var(--be-text-0);
 }
 
 .step {
   flex-grow: 1;
+  flex-basis: 0;
+  font-family: var(--mo-font-body);
   font-size: 11px;
-  font-weight: bold;
+  font-weight: 600;
+  color: var(--mo-ink-400);
   list-style: none;
   padding: 0.5rem 0 0;
   text-align: center;
 }
 
+.step.completed {
+  color: var(--mo-ink-600);
+}
+
 .step.active {
-  color: rgb(var(--mojito-green));
+  color: var(--mo-accent);
 }
 
 .stepperBar {
   position: relative;
-  height: 4px;
+  height: 3px;
   margin-bottom: 7px;
-  background: rgb(var(--color-light-gray));
-  border-radius: 30px;
+  background: var(--mo-ink-200);
+  border-radius: 2px;
   overflow: hidden;
 }
 
@@ -37,7 +43,7 @@
   left: 0;
   height: 100%;
   width: 0;
-  background: rgb(var(--color-main-green));
+  background: var(--mo-accent);
   border-radius: inherit;
 }
 

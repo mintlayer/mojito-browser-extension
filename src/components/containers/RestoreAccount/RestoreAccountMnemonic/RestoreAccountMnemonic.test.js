@@ -7,10 +7,9 @@ import { AccountProvider, SettingsProvider } from '@Contexts'
 import { AccountContext } from '@Contexts'
 import { BTC, BTC_ADDRESS_TYPE_ENUM } from '@Cryptos'
 
-const SETSTEPSAMPLE = jest.fn()
-const WORDSSAMPLE = ['car', 'house', 'cat']
 const SAMPLE_MNEMONIC =
   'pave defy issue grant pear balance mad scatter summer weasel spend metal'
+const PASSWORD = 'Mojito-Wallet1'
 
 const memoryRouterFeature = {
   v7_startTransition: true,
@@ -18,225 +17,217 @@ const memoryRouterFeature = {
   v7_partialHydration: true,
 }
 
-test('Renders restore account page with step 1', async () => {
+const renderWithProviders = (ui, initialEntries = ['/restore-account']) =>
   render(
     <AccountProvider>
       <SettingsProvider>
-        <MemoryRouter future={memoryRouterFeature}>
-          <RestoreAccountMnemonic
-            step={1}
-            setStep={SETSTEPSAMPLE}
-          />
+        <MemoryRouter
+          initialEntries={initialEntries}
+          future={memoryRouterFeature}
+        >
+          {ui}
         </MemoryRouter>
       </SettingsProvider>
     </AccountProvider>,
   )
-  const RestoreAccountComponent = screen.getByTestId('restore-account')
-  const restoreAccountForm = screen.getByTestId('restore-account-form')
-  const buttons = screen.getAllByTestId('button')
-  const inputComponent = screen.getByTestId('input')
 
-  expect(buttons).toHaveLength(1)
+const Flow = ({ initialStep = 1, ...props }) => {
+  const [step, setStep] = React.useState(initialStep)
+  return (
+    <>
+      <span data-testid="current-step">{step}</span>
+      <RestoreAccountMnemonic
+        step={step}
+        setStep={setStep}
+        validateMnemonicFn={BTC.validateMnemonic}
+        defaultBTCWordList={BTC.getWordList()}
+        onStepsFinished={jest.fn()}
+        {...props}
+      />
+    </>
+  )
+}
 
-  expect(RestoreAccountComponent).toBeInTheDocument()
-  expect(restoreAccountForm).toBeInTheDocument()
-  expect(restoreAccountForm).toHaveAttribute('method', 'POST')
-  expect(inputComponent).toHaveAttribute('type', 'text')
-  expect(inputComponent).toHaveAttribute('placeholder', 'Wallet Name')
-  fireEvent.change(inputComponent, { target: { value: '1' } })
-  expect(inputComponent).not.toHaveClass('invalid')
-  expect(inputComponent).not.toHaveClass('valid')
+const currentStep = () => screen.getByTestId('current-step').textContent
+const fields = () => screen.getAllByTestId('seed-word-input')
+const continueButton = () => screen.getByTestId('step-continue')
 
-  act(() => {
-    fireEvent.submit(restoreAccountForm)
+const typePhrase = (words) =>
+  words.forEach((word, index) => {
+    fireEvent.change(fields()[index], { target: { value: word } })
   })
 
-  fireEvent.change(inputComponent, { target: { value: 'more then 4' } })
-  fireEvent.blur(inputComponent)
-  await waitFor(() => {
-    expect(inputComponent).toHaveClass('valid')
-  })
-
-  act(() => {
-    fireEvent.submit(restoreAccountForm)
-  })
+afterEach(() => {
+  delete navigator.clipboard
 })
 
-test('Renders restore account page with step 2', () => {
-  render(
-    <AccountProvider>
-      <SettingsProvider>
-        <MemoryRouter future={memoryRouterFeature}>
-          <RestoreAccountMnemonic
-            step={2}
-            setStep={SETSTEPSAMPLE}
-          />
-        </MemoryRouter>
-      </SettingsProvider>
-    </AccountProvider>,
-  )
-  const RestoreAccountComponent = screen.getByTestId('restore-account')
-  const restoreAccountForm = screen.getByTestId('restore-account-form')
-  const buttons = screen.getAllByTestId('button')
-  const inputComponent = screen.getByTestId('input')
+test('asks for twelve words and waits for all of them', () => {
+  renderWithProviders(<Flow />)
 
-  expect(buttons).toHaveLength(1)
+  expect(screen.getByTestId('restore-account')).toBeInTheDocument()
+  expect(fields()).toHaveLength(12)
+  expect(continueButton()).toBeDisabled()
+  expect(screen.queryByTestId('seed-paste')).not.toBeInTheDocument()
 
-  expect(RestoreAccountComponent).toBeInTheDocument()
-  expect(restoreAccountForm).toBeInTheDocument()
-  expect(restoreAccountForm).toHaveAttribute('method', 'POST')
-  expect(inputComponent).toHaveAttribute('type', 'password')
-  expect(inputComponent).toHaveAttribute('placeholder', 'Password')
-  fireEvent.change(inputComponent, { target: { value: '1' } })
-  fireEvent.blur(inputComponent)
-  expect(inputComponent).toHaveClass('invalid')
+  typePhrase(SAMPLE_MNEMONIC.split(' ').slice(0, 11))
+  expect(continueButton()).toBeDisabled()
 
-  fireEvent.change(inputComponent, { target: { value: 'qwertyuio!5678' } })
-  expect(inputComponent).toHaveClass('invalid')
-
-  fireEvent.change(inputComponent, { target: { value: 'Qwertyuio5678' } })
-  expect(inputComponent).toHaveClass('invalid')
-
-  fireEvent.change(inputComponent, { target: { value: 'Qwertyuio5@' } })
-  expect(inputComponent).toHaveClass('valid')
-
-  fireEvent.change(inputComponent, { target: { value: 'Qwertyuio5#' } })
-  expect(inputComponent).toHaveClass('valid')
-
-  fireEvent.change(inputComponent, { target: { value: 'Qwertyuio5$' } })
-  expect(inputComponent).toHaveClass('valid')
-
-  fireEvent.change(inputComponent, { target: { value: 'Qwertyuio5%' } })
-  expect(inputComponent).toHaveClass('valid')
-
-  fireEvent.change(inputComponent, { target: { value: 'Qwertyuio5ˆ' } })
-  expect(inputComponent).toHaveClass('valid')
-
-  fireEvent.change(inputComponent, { target: { value: 'Qwertyuio5&' } })
-  expect(inputComponent).toHaveClass('valid')
-
-  fireEvent.change(inputComponent, { target: { value: 'Qwertyuio5*' } })
-  expect(inputComponent).toHaveClass('valid')
-
-  fireEvent.change(inputComponent, { target: { value: 'Qwertyuio5_' } })
-  expect(inputComponent).toHaveClass('valid')
-
-  fireEvent.change(inputComponent, { target: { value: 'Qwertyuio5+' } })
-  expect(inputComponent).toHaveClass('valid')
-
-  fireEvent.change(inputComponent, { target: { value: 'Qwertyuio5=' } })
-  expect(inputComponent).toHaveClass('valid')
-
-  fireEvent.change(inputComponent, { target: { value: 'Qwertyuio5|' } })
-  expect(inputComponent).toHaveClass('valid')
-
-  fireEvent.change(inputComponent, { target: { value: 'Qwertyuio5"' } })
-  expect(inputComponent).toHaveClass('valid')
-
-  fireEvent.change(inputComponent, { target: { value: 'Qwertyuio5?' } })
-  expect(inputComponent).toHaveClass('valid')
-
-  fireEvent.change(inputComponent, { target: { value: 'Qwertyuio!5678' } })
-  expect(inputComponent).toHaveClass('valid')
-
-  act(() => {
-    fireEvent.submit(restoreAccountForm)
-  })
+  fireEvent.click(screen.getByRole('button', { name: '24 words' }))
+  expect(fields()).toHaveLength(24)
+  expect(fields()[0]).toHaveValue('')
 })
 
-test('Renders set account page with step 3', () => {
-  render(
-    <AccountProvider>
-      <SettingsProvider>
-        <MemoryRouter future={memoryRouterFeature}>
-          <RestoreAccountMnemonic
-            step={3}
-            setStep={SETSTEPSAMPLE}
-          />
-        </MemoryRouter>
-      </SettingsProvider>
-    </AccountProvider>,
-  )
-  const descriptionParagraph = screen.getAllByTestId('description-paragraph')
-  const restoreAccountForm = screen.getByTestId('restore-account-form')
-  const buttons = screen.getAllByTestId('button')
+test('spreads a phrase pasted into one field over the grid', () => {
+  renderWithProviders(<Flow />)
 
-  expect(buttons).toHaveLength(1)
-  expect(descriptionParagraph).toHaveLength(1)
+  fireEvent.change(fields()[0], { target: { value: SAMPLE_MNEMONIC } })
 
-  act(() => {
-    fireEvent.submit(restoreAccountForm)
+  SAMPLE_MNEMONIC.split(' ').forEach((word, index) => {
+    expect(fields()[index]).toHaveValue(word)
   })
+  expect(continueButton()).toBeEnabled()
 })
 
-test('Renders restore account page with step 4', () => {
-  const alertSpy = jest.spyOn(window, 'alert').mockImplementation(() => {})
+test('grows the grid when a 24 word phrase is pasted', () => {
+  renderWithProviders(<Flow />)
+  const long = `${SAMPLE_MNEMONIC} ${SAMPLE_MNEMONIC}`
 
-  const onStepsFinishedFn = jest.fn()
-  const validateMnemonicMock = jest.fn().mockReturnValue(true)
+  fireEvent.change(fields()[0], { target: { value: long } })
 
-  render(
-    <AccountProvider>
-      <SettingsProvider>
-        <MemoryRouter future={memoryRouterFeature}>
-          <RestoreAccountMnemonic
-            step={4}
-            setStep={SETSTEPSAMPLE}
-            words={WORDSSAMPLE}
-            onStepsFinished={onStepsFinishedFn}
-            validateMnemonicFn={validateMnemonicMock}
-            defaultBTCWordList={BTC.getWordList()}
-          />
-        </MemoryRouter>
-      </SettingsProvider>
-    </AccountProvider>,
-  )
-  const restoreAccountForm = screen.getByTestId('restore-account-form')
-  const buttons = screen.getAllByTestId('button')
-  const inputs = screen.getAllByTestId('restore-seed-textarea')
+  expect(fields()).toHaveLength(24)
+  expect(fields()[23]).toHaveValue('metal')
+})
 
-  expect(buttons).toHaveLength(1)
-  expect(inputs).toHaveLength(1)
-  inputs.forEach((input) =>
-    expect(input).not.toHaveClass('textarea textarea-invalid'),
-  )
-  inputs.forEach((input) =>
-    expect(input).not.toHaveClass('textarea textarea-valid'),
-  )
+test('moves to the next field on Enter and leaves the grid after the last', () => {
+  renderWithProviders(<Flow />)
 
-  inputs.forEach((input) =>
-    fireEvent.change(input, { target: { value: WORDSSAMPLE[0] } }),
-  )
+  fields()[0].focus()
+  fireEvent.keyDown(fields()[0], { key: 'Enter' })
+  expect(fields()[1]).toHaveFocus()
 
-  inputs.forEach((input) =>
-    expect(input).toHaveClass('textarea textarea-invalid'),
-  )
+  fireEvent.keyDown(fields()[1], { key: 'a' })
+  expect(fields()[1]).toHaveFocus()
 
-  inputs.forEach((input) =>
-    fireEvent.change(input, { target: { value: SAMPLE_MNEMONIC } }),
-  )
-  inputs.forEach((input) =>
-    expect(input).toHaveClass('textarea textarea-valid'),
-  )
+  fields()[11].focus()
+  fireEvent.keyDown(fields()[11], { key: 'Enter' })
+  expect(fields()[11]).not.toHaveFocus()
+})
 
-  act(() => {
-    fireEvent.submit(restoreAccountForm)
+test('points at unknown words and rejects a bad checksum', () => {
+  renderWithProviders(<Flow />)
+  const words = SAMPLE_MNEMONIC.split(' ')
+
+  typePhrase([...words.slice(0, 4), 'xyzzy', ...words.slice(5)])
+  fireEvent.click(continueButton())
+
+  expect(screen.getByTestId('enter-phrase-error')).toHaveTextContent(
+    'Check the highlighted words.',
+  )
+  expect(fields()[4]).toHaveAttribute('aria-invalid', 'true')
+  expect(currentStep()).toBe('1')
+
+  fireEvent.change(fields()[4], { target: { value: words[4] } })
+  expect(screen.getByTestId('enter-phrase-error')).toBeEmptyDOMElement()
+  expect(fields()[4]).not.toHaveAttribute('aria-invalid')
+
+  fireEvent.change(fields()[0], { target: { value: words[1] } })
+  fireEvent.change(fields()[1], { target: { value: words[0] } })
+  fireEvent.click(continueButton())
+  expect(screen.getByTestId('enter-phrase-error')).toHaveTextContent(
+    'That is not a valid recovery phrase.',
+  )
+})
+
+test('pastes from the clipboard and clears it afterwards', async () => {
+  const writeText = jest.fn(() => Promise.resolve())
+  navigator.clipboard = {
+    readText: jest.fn(() =>
+      Promise.resolve(` ${SAMPLE_MNEMONIC.toUpperCase()}`),
+    ),
+    writeText,
+  }
+  renderWithProviders(<Flow />)
+
+  fireEvent.click(screen.getByTestId('seed-paste'))
+
+  await waitFor(() => expect(fields()[11]).toHaveValue('metal'))
+  expect(writeText).toHaveBeenCalledWith('')
+})
+
+test('ignores a clipboard it cannot read or that holds nothing', async () => {
+  const readText = jest
+    .fn()
+    .mockRejectedValueOnce(new Error('denied'))
+    .mockResolvedValueOnce('   ')
+  navigator.clipboard = { readText, writeText: jest.fn() }
+  renderWithProviders(<Flow />)
+
+  fireEvent.click(screen.getByTestId('seed-paste'))
+  await waitFor(() => expect(readText).toHaveBeenCalledTimes(1))
+  fireEvent.click(screen.getByTestId('seed-paste'))
+  await waitFor(() => expect(readText).toHaveBeenCalledTimes(2))
+
+  expect(fields()[0]).toHaveValue('')
+  expect(navigator.clipboard.writeText).not.toHaveBeenCalled()
+})
+
+test('offers the backup file instead', () => {
+  const useBackup = jest.fn()
+  renderWithProviders(<Flow onUseBackup={useBackup} />)
+
+  fireEvent.click(screen.getByTestId('restore-use-backup'))
+
+  expect(useBackup).toHaveBeenCalledTimes(1)
+})
+
+test('restores with the phrase, a name and a password', () => {
+  const finished = jest.fn()
+  renderWithProviders(<Flow onStepsFinished={finished} />)
+
+  typePhrase(SAMPLE_MNEMONIC.split(' ').map((word) => ` ${word} `))
+  fireEvent.click(continueButton())
+  expect(currentStep()).toBe('2')
+  expect(screen.getByLabelText('Step 2 of 3')).toBeInTheDocument()
+
+  fireEvent.change(screen.getByTestId('wallet-name-input'), {
+    target: { value: 'Restored' },
   })
+  fireEvent.click(continueButton())
+  expect(currentStep()).toBe('3')
 
-  // the valid seed finishes the restore flow with the collected values
-  expect(onStepsFinishedFn).toHaveBeenCalledTimes(1)
-  expect(onStepsFinishedFn).toHaveBeenCalledWith(
-    '',
-    '',
+  const [password, repeat] = screen.getAllByTestId('input')
+  fireEvent.change(password, { target: { value: PASSWORD } })
+  fireEvent.change(repeat, { target: { value: PASSWORD } })
+  fireEvent.click(continueButton())
+
+  expect(finished).toHaveBeenCalledWith(
+    'Restored',
+    PASSWORD,
     SAMPLE_MNEMONIC,
     BTC_ADDRESS_TYPE_ENUM.NATIVE_SEGWIT,
     ['btc', 'ml'],
   )
-
-  alertSpy.mockRestore()
 })
 
-test('Checks back button behavior in a internal navigation component - first step', () => {
+test('starts over when the password step is reached without a phrase', () => {
+  const finished = jest.fn()
+  renderWithProviders(
+    <Flow
+      initialStep={3}
+      onStepsFinished={finished}
+    />,
+  )
+
+  const [password, repeat] = screen.getAllByTestId('input')
+  fireEvent.change(password, { target: { value: PASSWORD } })
+  fireEvent.change(repeat, { target: { value: PASSWORD } })
+  fireEvent.click(continueButton())
+
+  expect(finished).not.toHaveBeenCalled()
+  expect(currentStep()).toBe('1')
+})
+
+test('goes back a step with the phrase kept, then out of the flow', () => {
   let location
 
   const BackButton = () => {
@@ -251,15 +242,10 @@ test('Checks back button behavior in a internal navigation component - first ste
 
   const RestoreAccountMock = () => {
     location = useLocation()
-    const [step, setStep] = React.useState(2)
-
     return (
       <>
         <BackButton />
-        <RestoreAccountMnemonic
-          step={step}
-          setStep={setStep}
-        />
+        <Flow />
       </>
     )
   }
@@ -269,45 +255,86 @@ test('Checks back button behavior in a internal navigation component - first ste
     return <></>
   }
 
-  render(
-    <AccountProvider>
-      <SettingsProvider>
-        <MemoryRouter
-          initialEntries={['/', '/set-account']}
-          future={memoryRouterFeature}
-        >
-          <Routes>
-            <Route
-              path="/set-account"
-              element={<RestoreAccountMock />}
-            />
-            <Route
-              exact
-              path="/"
-              element={<PrevPageMock />}
-            />
-          </Routes>
-        </MemoryRouter>
-      </SettingsProvider>
-    </AccountProvider>,
+  renderWithProviders(
+    <Routes>
+      <Route
+        path="/restore-account"
+        element={<RestoreAccountMock />}
+      />
+      <Route
+        path="/"
+        element={<PrevPageMock />}
+      />
+    </Routes>,
+    ['/', '/restore-account'],
   )
 
-  const backButton = screen.getByTestId('back-button')
-  let progressSteps = screen.getAllByTestId('progress-step')
-  expect(progressSteps[1]).toHaveClass('active')
-  expect(location.pathname).toBe('/set-account')
+  typePhrase(SAMPLE_MNEMONIC.split(' '))
+  fireEvent.click(continueButton())
+  expect(screen.getByLabelText('Step 2 of 3')).toBeInTheDocument()
 
   act(() => {
-    backButton.click()
+    screen.getByTestId('back-button').click()
   })
-
-  expect(location.pathname).toBe('/set-account')
-  progressSteps = screen.getAllByTestId('progress-step')
-  expect(progressSteps[0]).toHaveClass('active')
+  expect(location.pathname).toBe('/restore-account')
+  expect(fields()[11]).toHaveValue('metal')
 
   act(() => {
-    backButton.click()
+    screen.getByTestId('back-button').click()
   })
-
   expect(location.pathname).toBe('/')
+})
+
+test('does not mind a clipboard it cannot clear', async () => {
+  navigator.clipboard = {
+    readText: jest.fn(() => Promise.resolve(SAMPLE_MNEMONIC)),
+    writeText: jest.fn(() => Promise.reject(new Error('denied'))),
+  }
+  renderWithProviders(<Flow />)
+
+  fireEvent.click(screen.getByTestId('seed-paste'))
+
+  await waitFor(() => expect(fields()[11]).toHaveValue('metal'))
+  expect(navigator.clipboard.writeText).toHaveBeenCalledWith('')
+})
+
+test('clears the clipboard after a phrase is pasted into a field', () => {
+  navigator.clipboard = {
+    readText: jest.fn(),
+    writeText: jest.fn(() => Promise.resolve()),
+  }
+  renderWithProviders(<Flow />)
+
+  fireEvent.change(fields()[0], { target: { value: 'pave defy' } })
+
+  expect(navigator.clipboard.writeText).toHaveBeenCalledWith('')
+  expect(fields()[1]).toHaveValue('defy')
+})
+
+test('does not clear the clipboard for a single typed word', () => {
+  navigator.clipboard = {
+    readText: jest.fn(),
+    writeText: jest.fn(() => Promise.resolve()),
+  }
+  renderWithProviders(<Flow />)
+
+  fireEvent.change(fields()[0], { target: { value: 'pave ' } })
+
+  expect(navigator.clipboard.writeText).not.toHaveBeenCalled()
+  expect(fields()[0]).toHaveValue('pave')
+})
+
+test('pastes into a grid of the same length from the first field', async () => {
+  navigator.clipboard = {
+    readText: jest.fn(() => Promise.resolve('pave defy')),
+    writeText: jest.fn(() => Promise.resolve()),
+  }
+  renderWithProviders(<Flow />)
+  fireEvent.change(fields()[5], { target: { value: 'keep' } })
+
+  fireEvent.click(screen.getByTestId('seed-paste'))
+
+  await waitFor(() => expect(fields()[1]).toHaveValue('defy'))
+  expect(fields()).toHaveLength(12)
+  expect(fields()[5]).toHaveValue('keep')
 })

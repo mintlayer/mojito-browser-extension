@@ -1,55 +1,46 @@
-/* Mojito BE — dark visual system (from doc/ design import).
-   Additive to the legacy light tokens in constants.css: existing pages keep
-   working; refactored pages use these tokens. */
+/* Mojito BE tokens, mapped onto the Mojito Mobile design tokens in
+   mojito-tokens.css, so every theme there repaints the pages that use them.
+   Teal and violet have no mobile counterpart: they keep their hue with a
+   darker tone in light schemes. */
 
 :root {
   /* Surfaces */
-  --be-bg-0: oklch(0.14 0.012 60);
-  --be-bg-1: oklch(0.18 0.014 60);
-  --be-bg-2: oklch(0.22 0.014 60);
-  --be-bg-3: oklch(0.26 0.014 60);
-  --be-line: oklch(0.32 0.012 60);
-  --be-line-soft: oklch(0.28 0.01 60 / 0.6);
+  --be-bg-0: var(--mo-hero-base);
+  --be-bg-1: var(--mo-surface);
+  --be-bg-2: var(--mo-ink-50);
+  --be-bg-3: var(--mo-ink-100);
+  --be-line: var(--mo-border);
+  --be-line-soft: var(--mo-bar-border);
 
   /* Text */
-  --be-text-0: oklch(0.98 0.005 80);
-  --be-text-1: oklch(0.82 0.008 70);
-  --be-text-2: oklch(0.6 0.01 70);
-  --be-text-3: oklch(0.45 0.012 70);
+  --be-text-0: var(--mo-ink-900);
+  --be-text-1: var(--mo-ink-600);
+  --be-text-2: var(--mo-ink-500);
+  --be-text-3: var(--mo-ink-400);
 
   /* Accents */
-  --be-amber: oklch(0.82 0.16 70);
-  --be-amber-soft: oklch(0.82 0.16 70 / 0.14);
-  --be-teal: oklch(0.82 0.12 195);
-  --be-teal-soft: oklch(0.82 0.12 195 / 0.14);
-  --be-violet: oklch(0.74 0.16 290);
-  --be-violet-soft: oklch(0.74 0.16 290 / 0.14);
-  --be-green: oklch(0.78 0.16 150);
-  --be-red: oklch(0.7 0.2 25);
+  --be-amber: var(--mo-accent);
+  --be-amber-soft: var(--mo-accent-soft);
+  --be-teal: light-dark(oklch(0.52 0.1 195), oklch(0.82 0.12 195));
+  --be-teal-soft: light-dark(
+    oklch(0.52 0.1 195 / 0.12),
+    oklch(0.82 0.12 195 / 0.14)
+  );
+  --be-violet: light-dark(oklch(0.5 0.16 290), oklch(0.74 0.16 290));
+  --be-violet-soft: light-dark(
+    oklch(0.5 0.16 290 / 0.12),
+    oklch(0.74 0.16 290 / 0.14)
+  );
+  --be-green: var(--mo-accent);
+  --be-green-soft: var(--mo-accent-soft);
+  --be-red: var(--mo-danger);
 
-  /* Ambient canvas gradient (page background) */
-  --be-canvas:
-    radial-gradient(
-      120% 60% at 50% -10%,
-      oklch(0.82 0.16 70 / 0.16),
-      transparent 60%
-    ),
-    radial-gradient(
-      80% 50% at 100% 100%,
-      oklch(0.74 0.16 290 / 0.1),
-      transparent 60%
-    ),
-    radial-gradient(
-      80% 50% at 0% 100%,
-      oklch(0.82 0.12 195 / 0.08),
-      transparent 60%
-    ),
-    var(--be-bg-0);
+  /* Page background */
+  --be-canvas: var(--mo-hero);
 
   --be-radius-card: 22px;
   --be-radius-input: 14px;
-  --be-font-mono:
-    'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+  --be-font-mono: var(--mo-font-mono);
 }
 
 /* Animations from the design system */
@@ -119,8 +110,4 @@
   80% {
     transform: translateX(5px);
   }
-}
-
-:root {
-  --be-green-soft: oklch(0.78 0.16 150 / 0.14);
 }

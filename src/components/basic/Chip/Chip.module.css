@@ -1,0 +1,49 @@
+.chip {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 44px;
+  padding: 0 16px;
+  border: 1.5px solid var(--mo-border);
+  border-radius: var(--mo-radius-pill);
+  background: var(--mo-surface);
+  color: var(--mo-ink-600);
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.chip:hover:not(:disabled),
+.chip:focus-visible {
+  border-color: var(--mo-accent);
+  color: var(--mo-accent);
+}
+
+.chip:disabled {
+  opacity: 0.28;
+  cursor: default;
+}
+
+.chip svg,
+.chip svg * {
+  flex-shrink: 0;
+  color: inherit;
+}
+
+.label {
+  font: var(--mo-text-mono);
+  color: inherit;
+}
+
+.compact {
+  height: 38px;
+  gap: 6px;
+  padding: 0 13px;
+}
+
+.compact .label {
+  font: var(--mo-text-chip-label);
+}

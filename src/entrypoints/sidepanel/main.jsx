@@ -15,15 +15,11 @@ import {
   useNavigate,
 } from 'react-router'
 import { Mintlayer, ExchangeRates } from '@APIs'
-import {
-  ConnectionErrorPopup,
-  Header,
-  PopUp,
-  Sidebar,
-} from '@ComposedComponents'
+import { ConnectionErrorPopup, Header, Sidebar } from '@ComposedComponents'
 import { BrandPanel, ErrorBoundary } from '@BasicComponents'
 import { DeleteAccount } from '@ContainerComponents'
 import { isAbortError } from 'src/utils/Helpers/AbortError/AbortError'
+import { applyStoredAppearance } from 'src/utils/Helpers/Appearance/Appearance'
 import { Client, MintlayerApiProvider } from '@mintlayer/sdk'
 
 import {
@@ -77,11 +73,14 @@ import { useOwnPendingRequestListener } from './useOwnPendingRequestListener'
 
 import '@Assets/styles/fonts.css'
 import '@Assets/styles/constants.css'
+import '@Assets/styles/mojito-tokens.css'
 import '@Assets/styles/theme.css'
 import '@Assets/styles/index.css'
 
 document.title =
   process.env.REACT_APP_WEBSITE_NAME || 'Mojito - A Mintlayer Wallet'
+
+applyStoredAppearance()
 
 const root = ReactDOM.createRoot(document.getElementById('root'))
 
@@ -106,7 +105,6 @@ const App = () => {
     addresses,
     isExtended,
     removeAccountPopupOpen,
-    setRemoveAccountPopupOpen,
   } = useContext(AccountContext)
 
   // `unlocked` is a route-change snapshot: an in-page auto-lock clears the
@@ -409,11 +407,7 @@ const App = () => {
           {errorPopupOpen && (
             <ConnectionErrorPopup onClickHandle={popupButtonClickHandler} />
           )}
-          {removeAccountPopupOpen && (
-            <PopUp setOpen={setRemoveAccountPopupOpen}>
-              <DeleteAccount />
-            </PopUp>
-          )}
+          {removeAccountPopupOpen && <DeleteAccount />}
           <ErrorBoundary>
             <Routes>
               <Route

@@ -3,18 +3,22 @@
   align-items: center;
   gap: 4px;
   padding: 3px 7px;
-  border-radius: 6px;
-  font-size: var(--font-size-xs);
-  font-weight: 600;
+  border-radius: var(--mo-radius-pill);
+  font: var(--mo-text-row-meta);
   font-variant-numeric: tabular-nums;
 }
 
+.pill * {
+  font: inherit;
+  color: inherit;
+}
+
 .positive {
-  color: var(--be-green);
-  background: var(--be-green-soft);
+  color: var(--mo-accent);
+  background: var(--mo-accent-soft);
 }
 
 .negative {
-  color: var(--be-red);
-  background: oklch(0.7 0.2 25 / 0.12);
+  color: var(--mo-danger);
+  background: var(--mo-danger-soft);
 }

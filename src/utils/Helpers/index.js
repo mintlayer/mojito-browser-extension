@@ -10,6 +10,11 @@ import * as StringHelpers from './String/String'
 import * as ObjectHelpers from './Object/Object'
 import * as Secret from './Secret/Secret'
 import * as Transactions from './Transactions/Transactions'
+import * as Portfolio from './Portfolio/Portfolio'
+import * as Appearance from './Appearance/Appearance'
+import * as Mnemonic from './Mnemonic/Mnemonic'
+import * as Password from './Password/Password'
+import * as Wallet from './Wallet/Wallet'
 import { isAbortError } from './AbortError/AbortError'
 
 export {
@@ -25,5 +30,10 @@ export {
   ObjectHelpers,
   Secret,
   Transactions,
+  Portfolio,
+  Appearance,
+  Mnemonic,
+  Password,
+  Wallet,
   isAbortError,
 }

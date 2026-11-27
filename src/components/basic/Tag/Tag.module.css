@@ -1,16 +1,16 @@
 .tag {
   display: inline-flex;
   align-items: center;
-  padding: 2px 8px;
-  border-radius: 6px;
-  font-size: var(--font-size-xs);
-  font-weight: 600;
-  letter-spacing: 0.03em;
+  padding: 3px 7px;
+  border-radius: var(--mo-radius-pill);
+  font: var(--mo-text-mono-badge);
+  letter-spacing: var(--mo-tracking-mono-badge);
+  text-transform: var(--mo-case-mono-badge);
 }
 
 .grey {
-  color: var(--be-text-2);
-  background: oklch(1 0 0 / 0.06);
+  color: var(--mo-ink-500);
+  background: var(--mo-ink-100);
 }
 
 .amber {
@@ -34,6 +34,6 @@
 }
 
 .red {
-  color: var(--be-red);
-  background: oklch(0.7 0.2 25 / 0.14);
+  color: var(--mo-danger);
+  background: var(--mo-danger-soft);
 }

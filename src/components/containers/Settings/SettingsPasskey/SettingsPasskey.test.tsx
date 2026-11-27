@@ -36,6 +36,13 @@ const renderComponent = () =>
     </AccountContext.Provider>,
   )
 
+const openPasskeySheet = async () => {
+  renderComponent()
+  fireEvent.click(
+    await screen.findByRole('switch', { name: 'Unlock with passkey' }),
+  )
+}
+
 const typePassword = async (password: string) => {
   const input = await screen.findByTestId('input')
   fireEvent.change(input, { target: { value: password } })
@@ -72,8 +79,25 @@ describe('SettingsPasskey', () => {
   })
 
   describe('when supported and not enrolled', () => {
-    it('shows the not-set-up status and a disabled enable button', async () => {
+    it('opens the sheet from the switch alone, which is the only control', async () => {
       renderComponent()
+      const toggle = await screen.findByRole('switch', {
+        name: 'Unlock with passkey',
+      })
+      const row = screen.getByTestId('settings-passkey').firstElementChild
+
+      expect(row?.tagName).toBe('DIV')
+      expect(row?.querySelectorAll('button')).toHaveLength(1)
+
+      fireEvent.click(screen.getByText('Unlock with passkey'))
+      expect(screen.queryByTestId('passkey-status')).not.toBeInTheDocument()
+
+      fireEvent.click(toggle)
+      expect(await screen.findByTestId('passkey-status')).toBeInTheDocument()
+    })
+
+    it('shows the not-set-up status and a disabled enable button', async () => {
+      await openPasskeySheet()
 
       const status = await screen.findByTestId('passkey-status')
       expect(status).toHaveTextContent(
@@ -88,7 +112,7 @@ describe('SettingsPasskey', () => {
     })
 
     it('enables the button once a password is typed', async () => {
-      renderComponent()
+      await openPasskeySheet()
 
       const enableButton = await screen.findByRole('button', {
         name: 'Enable passkey unlock',
@@ -103,7 +127,7 @@ describe('SettingsPasskey', () => {
     it('enrolls the passkey with the account id and typed password', async () => {
       mockedEnrollPasskey.mockResolvedValue(undefined)
 
-      renderComponent()
+      await openPasskeySheet()
 
       await typePassword('wallet-password')
       fireEvent.click(
@@ -122,7 +146,7 @@ describe('SettingsPasskey', () => {
     it('shows an error message when enrollment fails', async () => {
       mockedEnrollPasskey.mockRejectedValue(new Error('Something failed'))
 
-      renderComponent()
+      await openPasskeySheet()
 
       await typePassword('wallet-password')
       fireEvent.click(
@@ -143,7 +167,7 @@ describe('SettingsPasskey', () => {
         error: 'cipher failure detail',
       })
 
-      renderComponent()
+      await openPasskeySheet()
 
       await typePassword('wallet-password')
       fireEvent.click(
@@ -158,7 +182,7 @@ describe('SettingsPasskey', () => {
     it('maps a PASSKEY_UNSUPPORTED message to friendly text', async () => {
       mockedEnrollPasskey.mockRejectedValue(new Error('PASSKEY_UNSUPPORTED'))
 
-      renderComponent()
+      await openPasskeySheet()
 
       await typePassword('wallet-password')
       fireEvent.click(
@@ -177,7 +201,7 @@ describe('SettingsPasskey', () => {
         message: 'NotAllowedError: The user aborted the request.',
       })
 
-      renderComponent()
+      await openPasskeySheet()
 
       await typePassword('wallet-password')
       fireEvent.click(
@@ -193,7 +217,7 @@ describe('SettingsPasskey', () => {
     it('shows the generic message when the rejection is null', async () => {
       mockedEnrollPasskey.mockRejectedValue(null)
 
-      renderComponent()
+      await openPasskeySheet()
 
       await typePassword('wallet-password')
       fireEvent.click(
@@ -209,7 +233,7 @@ describe('SettingsPasskey', () => {
     it('shows the enabled status and the remove button', async () => {
       mockedGetPasskeyBlob.mockResolvedValue({ wrappedKey: 'blob' })
 
-      renderComponent()
+      await openPasskeySheet()
 
       await waitFor(() =>
         expect(screen.getByTestId('passkey-status')).toHaveTextContent(
@@ -228,7 +252,7 @@ describe('SettingsPasskey', () => {
     it('keeps the remove button disabled until a password is typed', async () => {
       mockedGetPasskeyBlob.mockResolvedValue({ wrappedKey: 'blob' })
 
-      renderComponent()
+      await openPasskeySheet()
 
       const removeButton = await screen.findByRole('button', {
         name: 'Remove passkey',
@@ -244,7 +268,7 @@ describe('SettingsPasskey', () => {
       mockedGetPasskeyBlob.mockResolvedValue({ wrappedKey: 'blob' })
       mockedRemovePasskey.mockResolvedValue(undefined)
 
-      renderComponent()
+      await openPasskeySheet()
 
       const removeButton = await screen.findByRole('button', {
         name: 'Remove passkey',
@@ -268,7 +292,7 @@ describe('SettingsPasskey', () => {
       mockedGetPasskeyBlob.mockResolvedValue({ wrappedKey: 'blob' })
       mockedRemovePasskey.mockRejectedValue(new Error('Something failed'))
 
-      renderComponent()
+      await openPasskeySheet()
 
       const removeButton = await screen.findByRole('button', {
         name: 'Remove passkey',
@@ -281,6 +305,61 @@ describe('SettingsPasskey', () => {
 
       const error = await screen.findByTestId('passkey-error')
       expect(error).toHaveTextContent('Something failed')
+    })
+  })
+
+  describe('error wording and sheet handling', () => {
+    const failEnrolment = async (rejection: unknown) => {
+      mockedEnrollPasskey.mockRejectedValue(rejection)
+      await openPasskeySheet()
+      await typePassword('wallet-password')
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Enable passkey unlock' }),
+      )
+      return screen.findByTestId('passkey-error')
+    }
+
+    it('maps an InvalidStateError to the already-registered text', async () => {
+      const error = await failEnrolment({
+        name: 'InvalidStateError',
+        message: 'credential exists',
+      })
+      expect(error).toHaveTextContent(
+        'This device already has a passkey registered for the wallet.',
+      )
+    })
+
+    it.each([
+      ['PRF_NOT_SUPPORTED', 'does not support the passkey unlock (PRF)'],
+      ['PASSKEY_BLOB_INVALID', 'Stored passkey data is invalid.'],
+    ])('maps %s to friendly text', async (code, text) => {
+      const error = await failEnrolment(new Error(code))
+      expect(error).toHaveTextContent(text)
+    })
+
+    it('falls back to the generic text for an object with no message', async () => {
+      const error = await failEnrolment({ name: 'Weird', error: 42 })
+      expect(error).toHaveTextContent('Something went wrong. Please try again.')
+    })
+
+    it('closes the sheet from its backdrop', async () => {
+      await openPasskeySheet()
+      expect(await screen.findByTestId('input')).toBeInTheDocument()
+
+      fireEvent.click(document.querySelector('.backdrop') as Element)
+
+      expect(screen.queryByTestId('input')).not.toBeInTheDocument()
+    })
+
+    it('does not look for a passkey without an open wallet', async () => {
+      render(
+        <AccountContext.Provider value={{ accountID: null }}>
+          <SettingsPasskey />
+        </AccountContext.Provider>,
+      )
+      await screen.findByRole('switch', { name: 'Unlock with passkey' })
+
+      expect(mockedGetPasskeyBlob).not.toHaveBeenCalled()
     })
   })
 })

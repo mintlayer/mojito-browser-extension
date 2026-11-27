@@ -40,7 +40,12 @@ const Header = () => {
 
   const noBackButtonPages = ['/dashboard', '/']
   const noBackButton = noBackButtonPages.includes(location.pathname)
-  const isCreateRestorePage = location.pathname === '/create-restore'
+  const isWordmarkPage = [
+    '/create-restore',
+    '/set-account-password',
+    '/set-account',
+    '/restore-account',
+  ].includes(location.pathname)
   // Onboarding welcome screen is self-contained in the new design: no chrome.
   const isBarePage = location.pathname === '/'
 
@@ -93,7 +98,7 @@ const Header = () => {
           <MenuImg />
         </Button>
       </div>
-      {!isCreateRestorePage && (
+      {!isWordmarkPage && (
         <div className={styles.logoWrapper}>
           <Logo />
           {sessionActive && <UpdateButton />}

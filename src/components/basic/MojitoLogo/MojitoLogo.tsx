@@ -24,6 +24,7 @@ const MojitoLogo = ({ size = 48, animate = true }: MojitoLogoProps) => {
       <MintlayerLogoSvg
         width={size}
         height={size}
+        className={styles.mark}
         data-testid="mojito-logo"
       />
       {animate && <div className={styles.orbit} />}

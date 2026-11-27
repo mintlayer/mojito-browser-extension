@@ -1,7 +1,7 @@
 import { useContext, useEffect, useState } from 'react'
 
-import { Button } from '@BasicComponents'
-import { TextField } from '@ComposedComponents'
+import { Button, Switch } from '@BasicComponents'
+import { BeSheet, SettingsRow, TextField } from '@ComposedComponents'
 import { Account } from '@Entities'
 import { AccountContext } from '@Contexts'
 import * as Passkey from '../../../../services/Crypto/Passkey/Passkey'
@@ -59,6 +59,7 @@ const SettingsPasskey = () => {
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [open, setOpen] = useState(false)
 
   useEffect(() => {
     Passkey.isSupported()
@@ -107,81 +108,84 @@ const SettingsPasskey = () => {
   if (supported === null) return null
   if (!supported) return null
 
+  const openSheet = () => {
+    setPassword('')
+    setError('')
+    setMessage('')
+    setOpen(true)
+  }
+
   return (
     <div
-      className={styles.section}
+      className={styles.wrapper}
       data-testid="settings-passkey"
     >
-      <p className={styles.description}>
-        Unlock the wallet and confirm transactions with this device&apos;s
-        biometrics or screen lock, instead of typing the password. The password
-        keeps working as a fallback.
-      </p>
+      <SettingsRow
+        icon="fingerprint"
+        title="Unlock with passkey"
+        subtitle="Password stays as a fallback"
+        trailing={
+          <Switch
+            label="Unlock with passkey"
+            checked={enrolled}
+            disabled={busy}
+            onChange={openSheet}
+          />
+        }
+      />
+      <BeSheet
+        open={open}
+        onClose={() => setOpen(false)}
+        title={enrolled ? 'Turn off passkey unlock' : 'Turn on passkey unlock'}
+      >
+        <div className={styles.section}>
+          <p className={styles.description}>
+            Unlock the wallet and confirm transactions with this device&apos;s
+            biometrics or screen lock, instead of typing the password. The
+            password keeps working as a fallback.
+          </p>
 
-      {enrolled ? (
-        <>
           <p
             className={styles.status}
             data-testid="passkey-status"
           >
-            Passkey unlock is enabled.
+            {enrolled
+              ? 'Passkey unlock is enabled.'
+              : 'Passkey unlock is not set up for this account.'}
           </p>
-          <div className={styles.row}>
-            <TextField
-              label="Password"
-              password
-              value={password}
-              onChangeHandle={setPassword}
-            />
-            <Button
-              onClickHandle={removeHandle}
-              disabled={busy || !password}
-            >
-              Remove passkey
-            </Button>
-          </div>
-        </>
-      ) : (
-        <>
-          <p
-            className={styles.status}
-            data-testid="passkey-status"
+          <TextField
+            label="Password"
+            password
+            value={password}
+            onChangeHandle={setPassword}
+          />
+          <Button
+            alternate={enrolled}
+            extraStyleClasses={[styles.action]}
+            onClickHandle={enrolled ? removeHandle : enableHandle}
+            disabled={busy || !password}
           >
-            Passkey unlock is not set up for this account.
-          </p>
-          <div className={styles.row}>
-            <TextField
-              label="Password"
-              password
-              value={password}
-              onChangeHandle={setPassword}
-            />
-            <Button
-              onClickHandle={enableHandle}
-              disabled={busy || !password}
-            >
-              Enable passkey unlock
-            </Button>
-          </div>
-        </>
-      )}
+            {enrolled ? 'Remove passkey' : 'Enable passkey unlock'}
+          </Button>
 
-      {error && (
-        <p
-          className={styles.error}
-          data-testid="passkey-error"
-        >
-          {error}
-        </p>
-      )}
-      {message && (
-        <p
-          className={styles.message}
-          data-testid="passkey-message"
-        >
-          {message}
-        </p>
-      )}
+          {error && (
+            <p
+              className={styles.error}
+              data-testid="passkey-error"
+            >
+              {error}
+            </p>
+          )}
+          {message && (
+            <p
+              className={styles.message}
+              data-testid="passkey-message"
+            >
+              {message}
+            </p>
+          )}
+        </div>
+      </BeSheet>
     </div>
   )
 }

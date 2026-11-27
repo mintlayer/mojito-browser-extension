@@ -1,12 +1,26 @@
+.pageWrapper {
+  padding: 0;
+  background: var(--mo-surface);
+}
+
 .wrapper {
-  margin-top: 30px;
   max-height: 100%;
   overflow: auto;
   display: flex;
   flex-direction: column;
-  gap: 24px;
-  padding: 0 5px;
+  padding: 24px 18px 30px;
   animation: fadeIn 0.4s ease-in-out;
+}
+
+.wrapper > * {
+  flex-shrink: 0;
+}
+
+.title {
+  padding: 0 2px 10px;
+  font: var(--mo-text-tab-title);
+  letter-spacing: var(--mo-tracking-tab-title);
+  color: var(--mo-ink-900);
 }
 
 @keyframes fadeIn {

@@ -2,29 +2,28 @@
   display: flex;
   flex-direction: column;
   min-height: max-content;
+  margin-top: 20px;
 }
 
 .label {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--be-text-2);
-  margin-bottom: 8px;
-  padding-left: 4px;
+  margin: 0 0 8px 4px;
+  font: var(--mo-text-settings-group);
+  letter-spacing: var(--mo-tracking-settings-group);
+  text-transform: var(--mo-case-settings-group);
+  color: var(--mo-ink-500);
 }
 
 .card {
-  background: var(--be-bg-1);
-  border-radius: var(--round-size);
-  border: 1px solid rgba(var(--color-light-gray), 0.3);
+  border: 1px solid var(--mo-border);
+  border-radius: 18px;
+  background: var(--mo-surface);
   overflow: hidden;
+}
+
+.card > *:not(:first-child) {
+  border-top: 1px solid var(--mo-border);
 }
 
 .item {
   padding: 18px 20px;
-}
-
-.item + .item {
-  border-top: 1px solid rgba(var(--color-light-gray), 0.3);
 }

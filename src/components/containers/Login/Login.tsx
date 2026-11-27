@@ -2,6 +2,10 @@ import React, { useContext } from 'react'
 import { AccountContext } from '@Contexts'
 
 import AccountCard from './AccountCard'
+import {
+  avatarVariantOf,
+  walletSweep,
+} from '../../basic/WalletAvatar/WalletAvatar'
 import styles from './Login.module.css'
 
 interface Account {
@@ -14,15 +18,6 @@ interface LoginProps {
   onSelect?: (account: Account) => void
   onCreate?: () => void
 }
-
-const AVATAR_GRADIENTS = [
-  'linear-gradient(135deg, #a8e6cf, #f9e79f, #f5b041)',
-  'linear-gradient(135deg, #89CFF0, #B19CD9)',
-  'linear-gradient(135deg, #f5af19, #f12711)',
-  'linear-gradient(135deg, #43e97b, #38f9d7)',
-  'linear-gradient(135deg, #fa709a, #fee140)',
-  'linear-gradient(135deg, #a18cd1, #fbc2eb)',
-]
 
 const Login = ({ accounts, onSelect, onCreate }: LoginProps) => {
   const { setRemoveAccountPopupOpen, setDeletingAccount } =
@@ -45,11 +40,11 @@ const Login = ({ accounts, onSelect, onCreate }: LoginProps) => {
       <p className={styles.subtitle}>Select which wallet to unlock</p>
 
       <ul className={styles.list}>
-        {accounts.map((account, index) => (
+        {accounts.map((account) => (
           <AccountCard
             key={account.id}
             account={account}
-            gradient={AVATAR_GRADIENTS[index % AVATAR_GRADIENTS.length]}
+            gradient={walletSweep(avatarVariantOf(account.id))}
             onSelect={onSelectAccount}
             onDelete={onDeleteAccount}
           />

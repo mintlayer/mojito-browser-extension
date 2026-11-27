@@ -5,21 +5,31 @@ import { AccountContext } from '@Contexts'
 import { Account } from '@Entities'
 import { BTC } from '@Cryptos'
 
-import { LoadingScreen } from '@ComposedComponents'
-import { PageWrapper, OptionCard } from '@BasicComponents'
+import { LoadingScreen, WalletReady } from '@ComposedComponents'
+import { PageWrapper } from '@BasicComponents'
 import { RestoreAccount } from '@ContainerComponents'
-import { ReactComponent as IconDocumentFilled } from '@Assets/images/icon-document-filled.svg'
-import { ReactComponent as IconUpload } from '@Assets/images/icon-upload.svg'
 
 import styles from './RestoreAccount.module.css'
 
+const RESTORE_FAILED =
+  'Your wallet could not be saved on this device. Please try again.'
+
 const RestoreAccountPage = () => {
   const [step, setStep] = useState(1)
-  const [restoreMethod, setRestoreMethod] = useState('')
+  const [restoreMethod, setRestoreMethod] = useState('mnemonic')
   const [creatingWallet, setCreatingWallet] = useState(false)
+  const [restoredName, setRestoredName] = useState<string | null>(null)
+  const [restoreError, setRestoreError] = useState('')
   const { setWalletInfo, setCustomBackAction } = useContext(AccountContext)
 
   const navigate = useNavigate()
+
+  const openWallet = () => navigate('/dashboard')
+
+  const showRestored = (name: string) => {
+    setRestoredName(name)
+    setCreatingWallet(false)
+  }
 
   const createAccount = (
     accountName: string,
@@ -29,6 +39,7 @@ const RestoreAccountPage = () => {
     selectedWallets: string[],
     // eslint-disable-next-line max-params
   ) => {
+    setRestoreError('')
     setCreatingWallet(true)
     let accountID: string | null = null
     let addresses: object = {}
@@ -48,7 +59,7 @@ const RestoreAccountPage = () => {
       .then((result) => {
         addresses = result.addresses
         setWalletInfo(addresses, accountID, accountName)
-        navigate('/dashboard')
+        showRestored(accountName)
       })
       .catch((error) => {
         console.error('[Restore] Account restore failed:', error)
@@ -57,66 +68,61 @@ const RestoreAccountPage = () => {
         // the dashboard will show data when the API recovers.
         if (accountID) {
           setWalletInfo(addresses, accountID, accountName)
-          navigate('/dashboard')
+          showRestored(accountName)
         } else {
+          setRestoreError(RESTORE_FAILED)
           setCreatingWallet(false)
         }
       })
   }
 
-  const goToPrevStep = () => {
-    setRestoreMethod('')
-    navigate('/')
-  }
-
   /* eslint-disable react-hooks/exhaustive-deps */
   useEffect(() => {
-    setCustomBackAction(() => goToPrevStep)
+    if (!restoredName) return
+    setCustomBackAction(() => openWallet)
     return () => setCustomBackAction(null)
-  }, [])
+  }, [restoredName])
   /* eslint-enable react-hooks/exhaustive-deps */
 
+  const content = () => {
+    if (restoredName) {
+      return (
+        <WalletReady
+          title="Your wallet is restored"
+          message={`${restoredName} is back on this device. Its balances appear as soon as they are fetched.`}
+          onOpen={openWallet}
+        />
+      )
+    }
+    if (restoreMethod === 'json') {
+      return (
+        <RestoreAccount.RestoreAccountJson
+          onUsePhrase={() => setRestoreMethod('mnemonic')}
+        />
+      )
+    }
+    return (
+      <>
+        {creatingWallet && (
+          <LoadingScreen text="Just a sec, we are restoring your wallet..." />
+        )}
+        <div className={creatingWallet ? styles.flowAway : styles.flow}>
+          <RestoreAccount.RestoreAccountMnemonic
+            step={step}
+            setStep={setStep}
+            onStepsFinished={createAccount}
+            validateMnemonicFn={BTC.validateMnemonic}
+            defaultBTCWordList={BTC.getWordList()}
+            onUseBackup={() => setRestoreMethod('json')}
+            error={restoreError}
+          />
+        </div>
+      </>
+    )
+  }
+
   return (
-    <PageWrapper className={styles.restoreAccountPage}>
-      {creatingWallet ? (
-        <LoadingScreen text="Just a sec, we are restoring your wallet..." />
-      ) : (
-        <>
-          {!restoreMethod && (
-            <div className={styles.page}>
-              <h2 className={styles.title}>Restore wallet</h2>
-              <p className={styles.subtitle}>
-                Choose how you&apos;d like to recover access
-              </p>
-              <div className={styles.cards}>
-                <OptionCard
-                  icon={<IconDocumentFilled />}
-                  title="Seed Phrase"
-                  description="Restore using your 12 or 24 word recovery phrase"
-                  onClick={() => setRestoreMethod('mnemonic')}
-                />
-                <OptionCard
-                  icon={<IconUpload />}
-                  title="Backup file"
-                  description="Restore from a JSON backup file exported from Mojito"
-                  onClick={() => setRestoreMethod('json')}
-                />
-              </div>
-            </div>
-          )}
-          {restoreMethod === 'mnemonic' && (
-            <RestoreAccount.RestoreAccountMnemonic
-              step={step}
-              setStep={setStep}
-              onStepsFinished={createAccount}
-              validateMnemonicFn={BTC.validateMnemonic}
-              defaultBTCWordList={BTC.getWordList()}
-            />
-          )}
-          {restoreMethod === 'json' && <RestoreAccount.RestoreAccountJson />}
-        </>
-      )}
-    </PageWrapper>
+    <PageWrapper className={styles.restoreAccountPage}>{content()}</PageWrapper>
   )
 }
 export default RestoreAccountPage

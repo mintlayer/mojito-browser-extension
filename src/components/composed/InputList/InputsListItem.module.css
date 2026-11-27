@@ -1,69 +1,59 @@
 .listItem {
   position: relative;
-  margin-bottom: 9px;
   max-height: fit-content;
 }
 
 .number {
   position: absolute;
   top: 50%;
-  left: 20px;
+  left: 12px;
   transform: translateY(-50%);
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  width: 23px;
-  height: 23px;
-  background: rgb(var(--color-extra-light-gray));
-  color: rgb(var(--color-balck));
-  font-weight: 600;
-  font-size: 14px;
-  border-radius: 50%;
+  min-width: 15px;
+  font: var(--mo-text-mono-seed-index);
+  color: var(--mo-ink-400);
+  text-align: right;
+  pointer-events: none;
 }
 
 .numberActive {
-  background: rgb(var(--color-main-green));
-  color: rgb(var(--color-white));
+  color: var(--mo-accent);
 }
 
 .numberFinished {
-  background: rgb(var(--color-black));
-  color: rgb(var(--color-white));
+  color: var(--mo-ink-600);
 }
 
 .numberInvalid {
-  background: rgb(var(--color-red));
-  color: rgb(var(--color-white));
+  color: var(--mo-danger);
 }
 
 .wordsListInput {
-  max-width: 230px;
-  padding: 0.85rem;
-  text-align: center;
-  background: rgb(var(--color-extra-light-gray));
-  font-size: 20px;
+  height: 44px;
+  padding: 0 12px 0 36px;
+  border-width: 1px;
+  border-radius: 14px;
+  font: var(--mo-text-mono-seed);
+  text-align: left;
 }
 
 .wordsListInputRestore {
-  padding: 1rem 1rem 1rem 3.4rem;
   background: transparent;
 }
 
 .inputRestoreFinished {
-  background: rgb(var(--color-extra-light-gray));
-  border: 2px solid rgb(var(--color-extra-light-gray));
+  background: var(--mo-accent-faint);
+  border-color: var(--mo-pill-border);
 }
 
-.wordsListInput:focus ~ .number,
-.wordsListInput.readonly ~ .number {
-  color: rgb(var(--color-white));
-  background: rgb(var(--color-main-green));
+.wordsListInput:focus ~ .number {
+  color: var(--mo-accent);
 }
 
-.wordsListInput::placeholder {
-  color: rgba(var(--color-white), 0.9);
-}
-
-.readonly {
-  border: 1px solid rgb(var(--color-medium-blue));
+.readonly,
+.readonly:disabled {
+  background: var(--mo-ink-50);
+  border-color: var(--mo-border);
+  color: var(--mo-ink-900);
+  -webkit-text-fill-color: var(--mo-ink-900);
+  opacity: 1;
 }

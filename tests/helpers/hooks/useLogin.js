@@ -6,7 +6,7 @@ export const useLogin = async (page) => {
 
   await page.getByText(senderData.WALLET_NAME).click()
 
-  await expect(page.getByText('Welcome back')).toBeVisible()
+  await expect(page.getByTestId('lock-screen')).toBeVisible()
 
   await page.fill('input[placeholder="Password"]', senderData.WALLET_PASSWORD)
   await page.getByTestId('login-password-submit').click()

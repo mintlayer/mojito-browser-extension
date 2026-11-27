@@ -1,3 +1,16 @@
 .createAccountPage {
+  padding: 0;
   background: var(--be-bg-1);
+
+  @media screen and (min-width: 901px) {
+    padding: 0;
+  }
+}
+
+.flow {
+  display: contents;
+}
+
+.flowAway {
+  display: none;
 }

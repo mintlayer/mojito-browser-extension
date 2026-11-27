@@ -2,7 +2,11 @@
   position: absolute;
   inset: -4px;
   border-radius: 50%;
-  border: 1px dashed oklch(0.82 0.16 70 / 0.35);
+  border: 1px dashed color-mix(in srgb, var(--mo-accent) 35%, transparent);
   animation: be-spin-slow 18s linear infinite;
   pointer-events: none;
+}
+
+.mark path {
+  fill: var(--mo-accent);
 }

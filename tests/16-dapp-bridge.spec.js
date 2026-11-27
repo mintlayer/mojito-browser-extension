@@ -82,25 +82,33 @@ test.fixme('dApp bridge: connect approval + signed-request rejection routing', a
     })
     await step('choose restore', async () => {
       await walletPage
-        .getByRole('button', { name: 'I already have a recovery phrase' })
+        .getByRole('button', { name: 'Import existing wallet' })
         .click()
     })
-    await step('choose seed phrase', async () => {
-      await walletPage.getByText('Seed Phrase').click()
-    })
-    await step('wallet name', async () => {
-      await walletPage.fill('input[placeholder="Wallet Name"]', 'bridgeWallet')
-      await walletPage.getByRole('button', { name: 'Create' }).click()
-    })
-    await step('enter seed phrases', async () => {
+    await step('enter recovery phrase', async () => {
       await walletPage
-        .getByRole('button', { name: 'Enter Seed Phrases' })
-        .click()
-      await walletPage
-        .locator('textarea')
+        .getByTestId('seed-word-input')
         .first()
         .fill(senderData.MNEMONIC.join(' '))
       await walletPage.getByRole('button', { name: 'Continue' }).click()
+    })
+    await step('wallet name', async () => {
+      await walletPage.getByTestId('wallet-name-input').fill('bridgeWallet')
+      await walletPage.getByRole('button', { name: 'Continue' }).click()
+    })
+    await step('wallet password', async () => {
+      await walletPage
+        .locator('input[placeholder="Password"]')
+        .fill(senderData.WALLET_PASSWORD)
+      await walletPage
+        .locator('input[placeholder="Repeat password"]')
+        .fill(senderData.WALLET_PASSWORD)
+      await walletPage.getByRole('button', { name: 'Continue' }).click()
+    })
+    await step('open restored wallet', async () => {
+      await walletPage
+        .getByRole('button', { name: 'Open wallet' })
+        .click({ timeout: 60000 })
     })
 
     await step('dashboard (restored + unlocked)', async () => {

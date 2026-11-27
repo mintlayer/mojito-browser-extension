@@ -1,0 +1,23 @@
+.bar {
+  display: flex;
+  gap: 20px;
+  margin-bottom: 2px;
+  border-bottom: 1px solid var(--mo-border);
+  flex-shrink: 0;
+}
+
+.tab {
+  padding: 0 0 10px;
+  margin-bottom: -1px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: none;
+  font: var(--mo-text-tab);
+  color: var(--mo-ink-400);
+  cursor: pointer;
+}
+
+.active {
+  border-bottom-color: var(--mo-accent);
+  color: var(--mo-ink-900);
+}

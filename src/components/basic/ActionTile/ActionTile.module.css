@@ -1,0 +1,46 @@
+.tile {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 0;
+  height: 74px;
+  border: 1px solid var(--mo-border);
+  border-radius: 19px;
+  cursor: pointer;
+  transition:
+    border-color 150ms ease,
+    color 150ms ease;
+}
+
+.tile * {
+  color: inherit;
+}
+
+.label {
+  font: var(--mo-text-action-label);
+  letter-spacing: var(--mo-tracking-action-label);
+}
+
+.outlined {
+  background: var(--mo-ink-50);
+  color: var(--mo-ink-900);
+}
+
+.outlined:not(.dimmed):hover,
+.outlined:not(.dimmed):focus-visible {
+  border-color: var(--mo-accent);
+  color: var(--mo-accent);
+}
+
+.filled {
+  background: var(--mo-accent);
+  border-color: var(--mo-accent);
+  color: var(--mo-accent-fg);
+}
+
+.dimmed {
+  opacity: 0.5;
+}

@@ -180,3 +180,149 @@ describe('Navigation Component', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/')
   })
 })
+
+describe('Navigation active item', () => {
+  const renderAt = (path, unlocked) =>
+    render(
+      <MemoryRouter initialEntries={[path]}>
+        <AccountContext.Provider
+          value={{
+            isAccountUnlocked: () => unlocked,
+            logout: jest.fn(),
+            isExtended: true,
+            sliderMenuOpen: false,
+            setSliderMenuOpen: jest.fn(),
+            addresses: unlocked ? { mlAddresses: ['address'] } : null,
+          }}
+        >
+          <MintlayerContext.Provider value={{ setAllDataFetching: jest.fn() }}>
+            <Navigation />
+          </MintlayerContext.Provider>
+        </AccountContext.Provider>
+      </MemoryRouter>,
+    )
+
+  const active = () =>
+    Array.from(document.querySelectorAll('.navigationItemActive')).map(
+      (item) => item.textContent,
+    )
+
+  test.each([
+    ['/', ['Login']],
+    ['/set-account-password', ['Login']],
+    ['/create-restore', ['Create/Restore Wallet']],
+    ['/set-account', ['Create/Restore Wallet']],
+    ['/restore-account', ['Create/Restore Wallet']],
+    ['/settings', ['Settings']],
+    ['/settings-other', []],
+  ])('a locked wallet on %s highlights %p', (path, expected) => {
+    renderAt(path, false)
+    expect(active()).toEqual(expected)
+  })
+
+  test.each([
+    ['/dashboard', ['Dashboard']],
+    ['/dashboard/more', ['Dashboard']],
+    ['/settings', ['Settings']],
+    ['/activity', []],
+  ])('an open wallet on %s highlights %p', (path, expected) => {
+    renderAt(path, true)
+    expect(active()).toEqual(expected)
+  })
+
+  test('draws the login and wallet entries with the shared icons', () => {
+    renderAt('/', false)
+    expect(screen.getByTestId('icon-lock')).toBeInTheDocument()
+    expect(screen.getByTestId('icon-wallet')).toBeInTheDocument()
+  })
+})
+
+describe('Navigation menu behaviour', () => {
+  const renderMenu = (props = {}, value = {}) => {
+    const context = {
+      isAccountUnlocked: () => true,
+      logout: jest.fn(),
+      isExtended: false,
+      sliderMenuOpen: true,
+      setSliderMenuOpen: jest.fn(),
+      addresses: { mlAddresses: ['address'] },
+      ...value,
+    }
+    render(
+      <MemoryRouter initialEntries={['/dashboard']}>
+        <AccountContext.Provider value={context}>
+          <MintlayerContext.Provider value={{ setAllDataFetching: jest.fn() }}>
+            <Navigation {...props} />
+          </MintlayerContext.Provider>
+        </AccountContext.Provider>
+      </MemoryRouter>,
+    )
+    return context
+  }
+
+  afterEach(() => {
+    delete global.browser
+    delete process.env.REACT_APP_CONFIG_NAME
+  })
+
+  test('closes the open slider after a pick', () => {
+    const context = renderMenu()
+    fireEvent.click(screen.getByText('Settings'))
+    expect(mockNavigate).toHaveBeenCalledWith('/settings')
+    expect(context.setSliderMenuOpen).toHaveBeenCalledWith(false)
+  })
+
+  test('leaves the slider alone where the menu is not a slider', () => {
+    const context = renderMenu({ toggleMenu: false })
+    fireEvent.click(screen.getByText('Settings'))
+    fireEvent.click(screen.getByTestId('navigation-logout'))
+    expect(mockNavigate).toHaveBeenCalledWith('/settings')
+    expect(context.setSliderMenuOpen).not.toHaveBeenCalled()
+  })
+
+  test('opens the full tab through the Firefox runtime when it is there', () => {
+    global.open = jest.fn()
+    global.browser = {
+      runtime: { getURL: jest.fn(() => 'moz-extension://id/wallet.html') },
+    }
+    renderMenu()
+
+    fireEvent.click(screen.getByTestId('navigation-expand-view'))
+
+    expect(global.open).toHaveBeenCalledWith(
+      'moz-extension://id/wallet.html',
+      '_blank',
+    )
+  })
+
+  test('offers no expand entry inside the full tab', () => {
+    renderMenu({}, { isExtended: true })
+    expect(
+      screen.queryByTestId('navigation-expand-view'),
+    ).not.toBeInTheDocument()
+  })
+
+  test('lists the developer pages outside production only', () => {
+    renderMenu()
+    expect(screen.getByText('Connection Page')).toBeInTheDocument()
+    expect(screen.getByText('Test Sign Challenge')).toBeInTheDocument()
+  })
+
+  test('hides the developer pages in production', () => {
+    process.env.REACT_APP_CONFIG_NAME = 'production'
+    renderMenu()
+    expect(screen.queryByText('Connection Page')).not.toBeInTheDocument()
+    expect(screen.queryByText('Test Sign Transaction')).not.toBeInTheDocument()
+    expect(
+      screen.queryByText('Test Sign Bitcoin Transaction'),
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText('Test Sign Challenge')).not.toBeInTheDocument()
+    expect(screen.getByText('Dashboard')).toBeInTheDocument()
+  })
+
+  test('falls back to the locked menu when the session is gone', () => {
+    renderMenu({}, { addresses: null })
+    expect(screen.getByText('Login')).toBeInTheDocument()
+    expect(screen.queryByTestId('navigation-logout')).not.toBeInTheDocument()
+  })
+})

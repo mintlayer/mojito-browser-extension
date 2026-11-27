@@ -1,8 +1,9 @@
-import styles from './AssetRow.module.css'
+import ListRow from '../../basic/ListRow/ListRow'
 import Tag from '../../basic/Tag/Tag'
-import TokenIcon from '../../basic/TokenIcon/TokenIcon'
-import Sparkline from '../../basic/Sparkline/Sparkline'
-import LivePill from '../../basic/LivePill/LivePill'
+import TokenBadge, { badgeOfAsset } from '../../basic/TokenBadge/TokenBadge'
+import { Portfolio } from '@Helpers'
+
+import styles from './AssetRow.module.css'
 
 export interface DesignAsset {
   id: string
@@ -16,68 +17,51 @@ export interface DesignAsset {
   type?: 'coin' | 'token'
   price?: number
   change24h?: number
-  spark?: number[]
-  mock?: boolean
-  authority?: boolean
-  iconUri?: string
+  decimals?: number
+  testnet?: boolean
+  hidden?: boolean
   disabled?: boolean
   onClick?: () => void
-  index?: number
 }
 
-// Design-system asset row (doc/ be-home.jsx token list row).
+const DISPLAY_PLACES = 4
+
+// One holding, as the mobile wallet's list draws it.
 const AssetRow = ({ a }: { a: DesignAsset }) => {
-  const fiat = a.price != null ? a.amount * a.price : undefined
-  const isNativeCoin = a.type === 'coin'
+  const worth = a.price != null ? a.amount * a.price : null
+  const places =
+    a.decimals != null ? Math.min(a.decimals, DISPLAY_PLACES) : DISPLAY_PLACES
+  const caption = a.hidden
+    ? `${Portfolio.MASK_AMOUNT} ${a.symbol}`
+    : Portfolio.formatQuantity(a.amount, places, a.symbol)
+  const amount = a.hidden ? Portfolio.MASK_WORTH : Portfolio.formatWorth(worth)
+  const meta = a.disabled
+    ? 'Sync issue'
+    : a.change24h != null && worth !== null
+      ? Portfolio.formatPercent(a.change24h)
+      : null
+  const metaTone = a.disabled
+    ? 'flat'
+    : Portfolio.toneOfChange(a.change24h ?? 0)
   return (
-    <div
-      className={`${styles.row} ${a.disabled ? styles.disabled : ''}`}
-      onClick={a.onClick}
-      data-testid="crypto-item"
-    >
-      <TokenIcon
-        symbol={a.symbol}
-        iconUri={a.iconUri}
-        native={isNativeCoin}
-      />
-      <div className={styles.detail}>
-        <div className={styles.titleLine}>
-          <span className={styles.title}>
-            {a.name} ({a.symbol})
+    <ListRow
+      dataTestId="crypto-item"
+      badge={<TokenBadge {...badgeOfAsset(a)} />}
+      title={
+        <span className={styles.title}>
+          <span className={styles.name}>
+            {Portfolio.holdingName(a.name, !!a.testnet)}
           </span>
-          {a.type === 'token' && <Tag c="teal">Token</Tag>}
-          {a.authority && <Tag c="violet">Issuer</Tag>}
-          {a.disabled && <Tag c="grey">Sync issue</Tag>}
-          {a.mock && <Tag c="amber">Demo</Tag>}
-        </div>
-        <div className={styles.sub}>
-          {a.amount.toLocaleString(undefined, {
-            maximumFractionDigits: 6,
-          })}{' '}
-          {a.symbol}
-        </div>
-      </div>
-      {a.spark && a.spark.length > 1 && (
-        <Sparkline
-          data={a.spark}
-          color={(a.change24h ?? 0) >= 0 ? 'var(--be-green)' : 'var(--be-red)'}
-          width={44}
-          height={20}
-        />
-      )}
-      <div className={styles.fiatSide}>
-        <div className={styles.fiat}>
-          {fiat != null
-            ? fiat.toLocaleString(undefined, {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2,
-              })
-            : '—'}{' '}
-          $
-        </div>
-        {a.change24h != null && <LivePill value={a.change24h} />}
-      </div>
-    </div>
+          {a.type === 'token' && <Tag c="grey">Token</Tag>}
+        </span>
+      }
+      caption={caption}
+      amount={amount}
+      meta={meta}
+      metaTone={metaTone}
+      disabled={a.disabled}
+      onClick={a.onClick}
+    />
   )
 }
 

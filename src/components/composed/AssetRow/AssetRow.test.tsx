@@ -1,66 +1,90 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, fireEvent } from '@testing-library/react'
 import AssetRow from './AssetRow'
 
 const asset = {
-  id: 'Bitcoin',
-  name: 'Bitcoin',
-  symbol: 'BTC',
-  chain: 'Bitcoin',
-  amount: 0.0482,
-  price: 96420.32,
-  change24h: 2.18,
-  spark: [1, 2, 3, 2, 4],
+  id: 'Mintlayer',
+  name: 'Mintlayer',
+  symbol: 'ML',
+  chain: 'Mintlayer',
+  type: 'coin' as const,
+  amount: 2154.37741,
+  price: 0.0027,
+  change24h: -3.57,
 }
 
-test('renders name with symbol (E2E contract)', () => {
+test('prints a holding the way the mobile wallet does', () => {
   render(<AssetRow a={asset} />)
-  expect(screen.getByText('Bitcoin (BTC)')).toBeInTheDocument()
+  expect(screen.getByText('Mintlayer')).toBeInTheDocument()
+  expect(screen.getByText('2,154.3774 ML')).toBeInTheDocument()
+  expect(screen.getByText('$5.82')).toBeInTheDocument()
+  expect(screen.getByText('-3.57%')).toHaveClass('down')
 })
 
-test('renders fiat value and change pill', () => {
-  const { container } = render(<AssetRow a={asset} />)
-  const fiat = container.querySelector('.fiat')
-  expect(fiat?.textContent).toContain('4,647.46')
-  expect(screen.getByTestId('live-pill')).toHaveTextContent('2.18%')
-})
-
-test('marks mock assets with a Demo tag', () => {
-  render(
-    <AssetRow a={{ ...asset, id: 'tmltk1q', symbol: 'CBEAT', mock: true }} />,
+test('never shows more than is held, nor dust as nothing', () => {
+  const { rerender } = render(
+    <AssetRow a={{ ...asset, symbol: 'BTC', amount: 0.99996 }} />,
   )
-  expect(screen.getByText('Demo')).toBeInTheDocument()
+  expect(screen.getByText('0.9999 BTC')).toBeInTheDocument()
+
+  rerender(<AssetRow a={{ ...asset, symbol: 'BTC', amount: 0.00004 }} />)
+  expect(screen.getByText('<0.0001 BTC')).toBeInTheDocument()
 })
 
-test('marks authority rows and disabled rows with their tags and styles', () => {
-  const { container } = render(
+test('names a testnet holding as such', () => {
+  render(<AssetRow a={{ ...asset, testnet: true }} />)
+  expect(screen.getByText('Mintlayer (Testnet)')).toBeInTheDocument()
+})
+
+test('shows a dash and no change for a token nobody quotes', () => {
+  render(
+    <AssetRow
+      a={{
+        id: 'tmltk1q',
+        name: 'OHFORF',
+        symbol: 'OHFORF',
+        chain: 'Mintlayer',
+        type: 'token',
+        amount: 49.6598,
+        decimals: 8,
+      }}
+    />,
+  )
+  expect(screen.getByText('49.6598 OHFORF')).toBeInTheDocument()
+  expect(screen.getByText('—')).toBeInTheDocument()
+  expect(screen.queryByText(/%$/)).not.toBeInTheDocument()
+})
+
+test('masks the figures when amounts are hidden', () => {
+  render(<AssetRow a={{ ...asset, hidden: true }} />)
+  expect(screen.getByText('•••••• ML')).toBeInTheDocument()
+  expect(screen.getByText('•••')).toBeInTheDocument()
+})
+
+test('a disabled row says why and ignores presses', () => {
+  const onClick = jest.fn()
+  render(
     <AssetRow
       a={{
         ...asset,
-        authority: true,
+        id: 'Bitcoin',
+        name: 'Bitcoin',
+        symbol: 'BTC',
         disabled: true,
-        change24h: -1.5,
+        onClick,
       }}
     />,
   )
-  expect(screen.getByText('Issuer')).toBeInTheDocument()
   expect(screen.getByText('Sync issue')).toBeInTheDocument()
-  expect((container.firstChild as HTMLElement).className).toContain('disabled')
+  fireEvent.click(screen.getByTestId('crypto-item'))
+  expect(onClick).not.toHaveBeenCalled()
 })
 
-test('Mintlayer coin (type "coin") has no Token tag', () => {
-  render(
-    <AssetRow
-      a={{
-        id: 'Mintlayer',
-        name: 'Mintlayer',
-        symbol: 'ML',
-        chain: 'Mintlayer',
-        type: 'coin',
-        amount: 12.5,
-      }}
-    />,
-  )
+test('Mintlayer coin (type "coin") has no Token tag and shows the mark', () => {
+  render(<AssetRow a={asset} />)
   expect(screen.queryByText('Token')).not.toBeInTheDocument()
+  expect(
+    screen.getByTestId('token-badge').querySelector('svg'),
+  ).toBeInTheDocument()
 })
 
 test('attacker token tickeried "ML" keeps its Token tag and no native logo (spoof regression)', () => {
@@ -115,6 +139,11 @@ test('real Mintlayer token (type "token") gets a Token tag', () => {
 })
 
 test('Bitcoin coin row (type "coin") has no Token tag', () => {
-  render(<AssetRow a={{ ...asset, type: 'coin', chain: 'Bitcoin' }} />)
+  render(
+    <AssetRow
+      a={{ ...asset, id: 'Bitcoin', name: 'Bitcoin', symbol: 'BTC' }}
+    />,
+  )
   expect(screen.queryByText('Token')).not.toBeInTheDocument()
+  expect(screen.getByTestId('token-badge')).toHaveTextContent('₿')
 })

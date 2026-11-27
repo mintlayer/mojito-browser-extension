@@ -37,6 +37,18 @@ import QrPlaceholder from './QrPlaceholder/QrPlaceholder'
 import QrCode from './QrCode/QrCode'
 import ChainBadge from './ChainBadge/ChainBadge'
 import ErrorBoundary from './ErrorBoundary/ErrorBoundary'
+import WalletAvatar from './WalletAvatar/WalletAvatar.tsx'
+import TokenBadge from './TokenBadge/TokenBadge.tsx'
+import DirectionBadge from './DirectionBadge/DirectionBadge.tsx'
+import ActionTile from './ActionTile/ActionTile.tsx'
+import TabSwitch from './TabSwitch/TabSwitch.tsx'
+import ListRow from './ListRow/ListRow.tsx'
+import Switch from './Switch/Switch.tsx'
+import SegmentBar from './SegmentBar/SegmentBar.tsx'
+import Chip from './Chip/Chip.tsx'
+import SuccessTile from './SuccessTile/SuccessTile.tsx'
+import SeedWordField from './SeedWordField/SeedWordField.tsx'
+import TextLink from './TextLink/TextLink.tsx'
 
 export {
   Arc,
@@ -78,4 +90,16 @@ export {
   QrCode,
   ChainBadge,
   ErrorBoundary,
+  WalletAvatar,
+  TokenBadge,
+  DirectionBadge,
+  ActionTile,
+  TabSwitch,
+  ListRow,
+  Switch,
+  SegmentBar,
+  Chip,
+  SuccessTile,
+  SeedWordField,
+  TextLink,
 }

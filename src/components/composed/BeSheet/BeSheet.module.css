@@ -1,8 +1,8 @@
 .title {
-  font-size: 15px;
-  font-weight: 600;
+  font: var(--mo-text-sheet-title);
+  letter-spacing: var(--mo-tracking-sheet-title);
   margin-bottom: 12px;
-  color: var(--be-text-0);
+  color: var(--mo-ink-900);
 }
 
 .scroll {

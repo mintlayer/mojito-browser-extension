@@ -1,35 +1,36 @@
 .input {
-  border: 1px solid var(--be-line);
-  border-radius: var(--border-radius-input);
-  color: var(--be-text-0);
+  border: 1.5px solid var(--mo-border);
+  border-radius: var(--mo-radius-md);
+  color: var(--mo-ink-900);
   /* No background declared = the UA stylesheet paints inputs white in light
      color-scheme, which shows through on the dark theme. */
-  background: var(--be-bg-2);
-  font-size: 15px;
+  background: var(--mo-ink-50);
+  font: var(--mo-text-input);
   outline: none;
   padding: 19px 16px;
-  transition: border 0.25s ease-in-out;
+  transition:
+    border-color 0.2s ease-in-out,
+    background-color 0.2s ease-in-out;
   height: 58px;
   width: 100%;
 }
 
-.input:hover,
 .input:focus {
-  border: 1px solid oklch(0.82 0.16 70 / 0.5);
+  background: var(--mo-surface);
+  border-color: var(--mo-accent);
 }
 
 .input::placeholder {
-  color: var(--be-text-0);
-  opacity: 0.2;
-  font-size: 15px;
+  color: var(--mo-ink-400);
+  opacity: 1;
 }
 
 .input.invalid {
-  border: 1px solid rgb(var(--color-red));
+  border-color: var(--mo-danger);
 }
 
 .input.valid {
-  border: 1px solid rgb(var(--color-green));
+  border-color: var(--mo-accent);
 }
 
 .passwordWrapper {
@@ -49,7 +50,7 @@
   left: 16px;
   width: 20px;
   height: 20px;
-  color: var(--be-text-3);
+  color: var(--mo-ink-400);
   pointer-events: none;
 }
 
@@ -68,5 +69,5 @@
 .eyeIcon {
   width: 20px;
   height: 20px;
-  color: var(--be-text-3);
+  color: var(--mo-ink-400);
 }

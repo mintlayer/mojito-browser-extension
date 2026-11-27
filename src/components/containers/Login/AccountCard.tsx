@@ -2,6 +2,7 @@ import React from 'react'
 import { ReactComponent as ChevronIcon } from '@Assets/images/icon-chevron-down.svg'
 import { ReactComponent as IconBin } from '@Assets/images/icon-bin.svg'
 
+import { Wallet } from '@Helpers'
 import styles from './AccountCard.module.css'
 
 interface Account {
@@ -33,7 +34,7 @@ const AccountCard = ({
         style={{ background: gradient }}
       />
       <div className={styles.cardInfo}>
-        <p className={styles.cardName}>{account.name}</p>
+        <p className={styles.cardName}>{Wallet.walletName(account)}</p>
       </div>
       <button
         className={styles.deleteButton}

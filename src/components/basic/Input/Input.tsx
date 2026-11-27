@@ -3,8 +3,7 @@ import { ChangeEvent, useEffect, useState, useMemo, useRef } from 'react'
 import { useDepsChanged } from '@Hooks'
 
 import { ReactComponent as IconLock } from '@Assets/images/icon-lock.svg'
-import { ReactComponent as IconEye } from '@Assets/images/icon-eye.svg'
-import { ReactComponent as IconEyeSlash } from '@Assets/images/icon-eye-slash.svg'
+import Icon from '../Icon/Icon'
 
 import styles from './Input.module.css'
 
@@ -119,11 +118,11 @@ const Input = ({
           onClick={togglePasswordVisibility}
           data-testid="toggle-password"
         >
-          {showPassword ? (
-            <IconEye className={styles.eyeIcon} />
-          ) : (
-            <IconEyeSlash className={styles.eyeIcon} />
-          )}
+          <Icon
+            name={showPassword ? 'eye_off' : 'eye'}
+            size={20}
+            className={styles.eyeIcon}
+          />
         </button>
       </div>
     )

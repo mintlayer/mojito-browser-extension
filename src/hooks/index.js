@@ -10,6 +10,7 @@ import useFillOrder from './UseFillOrder/useFillOrder'
 import useTokenPrices from './UseTokenPrices/useTokenPrices'
 import useDepsChanged from './UseDepsChanged/useDepsChanged'
 import useRouteUnlocked from './UseRouteUnlocked/useRouteUnlocked'
+import useVeil from './UseVeil/useVeil'
 
 export {
   useStyleClasses,
@@ -24,4 +25,5 @@ export {
   useTokenPrices,
   useDepsChanged,
   useRouteUnlocked,
+  useVeil,
 }

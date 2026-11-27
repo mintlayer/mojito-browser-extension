@@ -1,0 +1,32 @@
+.circle {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border-radius: var(--mo-radius-pill);
+  overflow: hidden;
+}
+
+.label,
+.labelHero {
+  color: #fff;
+  line-height: 1.1;
+}
+
+.label {
+  font: var(--mo-text-token-ticker);
+}
+
+.labelHero {
+  font: var(--mo-text-token-ticker-hero);
+}
+
+.mark {
+  display: block;
+  flex-shrink: 0;
+}
+
+.mark path {
+  fill: #fff;
+}

@@ -35,3 +35,7 @@ yarn-error.log*
 .wxt/
 releases/
 .pwtmp/
+
+# mutation testing
+.stryker-tmp
+reports/mutation

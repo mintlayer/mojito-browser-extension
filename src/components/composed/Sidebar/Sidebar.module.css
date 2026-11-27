@@ -31,6 +31,10 @@
   height: 24px;
 }
 
+.logoIcon path {
+  fill: var(--mo-accent);
+}
+
 .logoText {
   font-size: 20px;
   font-weight: 700;

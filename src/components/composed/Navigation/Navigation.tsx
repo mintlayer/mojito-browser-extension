@@ -1,15 +1,15 @@
 /* eslint-disable no-undef */
-import { ReactNode, useContext, useState } from 'react'
+import { ReactNode, useContext } from 'react'
 import { useNavigate, useLocation } from 'react-router'
 
 import { ReactComponent as LogoutImg } from '@Assets/images/icon-logout.svg'
 import { ReactComponent as ExpandImg } from '@Assets/images/icon-expand.svg'
 import { ReactComponent as SettingsImg } from '@Assets/images/icon-settings.svg'
-import { ReactComponent as LoginImg } from '@Assets/images/icon-login.svg'
-import { ReactComponent as AddWalletImg } from '@Assets/images/icon-add-wallet.svg'
 import { ReactComponent as HomeImg } from '@Assets/images/icon-home.svg'
 
 import { APP_VERSION } from '@Version'
+
+import Icon from '../../basic/Icon/Icon'
 
 import { AccountContext, MintlayerContext } from '@Contexts'
 import { useRouteUnlocked } from '@Hooks'
@@ -19,10 +19,9 @@ import styles from './Navigation.module.css'
 interface NavigationItem {
   id: number
   label: string
-  icon?: ReactNode
-  link?: string
-  type?: string
-  content?: NavigationItem[]
+  icon: ReactNode
+  link: string
+  activeOn?: string[]
 }
 
 interface NavigationProps {
@@ -30,7 +29,6 @@ interface NavigationProps {
 }
 
 const Navigation = ({ toggleMenu = true }: NavigationProps) => {
-  const [navigationItemID, setNavigationItemID] = useState<number | null>(null)
   const navigate = useNavigate()
   const location = useLocation()
   const {
@@ -56,12 +54,8 @@ const Navigation = ({ toggleMenu = true }: NavigationProps) => {
   }
 
   const onNavigationItemClick = (item: NavigationItem) => {
-    if (item.type !== 'menu') {
-      navigate(item.link!)
-      toggleSliderMenu()
-    } else {
-      setNavigationItemID(navigationItemID === item.id ? null : item.id)
-    }
+    navigate(item.link)
+    toggleSliderMenu()
   }
 
   const expandHandler = () => {
@@ -140,30 +134,30 @@ const Navigation = ({ toggleMenu = true }: NavigationProps) => {
     {
       id: 1,
       label: 'Login',
-      icon: <LoginImg />,
+      icon: <Icon name="lock" />,
       link: '/',
-      type: 'link',
+      activeOn: ['/', '/set-account-password'],
     },
     {
       id: 2,
       label: 'Create/Restore Wallet',
-      icon: <AddWalletImg />,
+      icon: <Icon name="wallet" />,
       link: '/create-restore',
-      type: 'link',
+      activeOn: ['/create-restore', '/set-account', '/restore-account'],
     },
     {
       id: 3,
       label: 'Settings',
       icon: <SettingsImg />,
       link: '/settings',
-      type: 'link',
     },
   ]
 
-  const isActive = (item: NavigationItem) => {
-    if (!item.link) return false
-    return location.pathname.startsWith(item.link)
-  }
+  const isActive = (item: NavigationItem) =>
+    (item.activeOn ?? [item.link]).some(
+      (path) =>
+        location.pathname === path || location.pathname.startsWith(`${path}/`),
+    )
 
   const navList = sessionActive ? loggedNavigationList : navigationList
 
@@ -173,13 +167,13 @@ const Navigation = ({ toggleMenu = true }: NavigationProps) => {
         {navList.map((item) => (
           <li
             key={item.id}
-            className={`${styles.navigationItem} ${navigationItemID === item.id && styles.navigationItemOpen} ${isActive(item) && styles.navigationItemActive}`}
+            className={`${styles.navigationItem} ${isActive(item) ? styles.navigationItemActive : ''}`}
             onClick={() => {
               onNavigationItemClick(item)
             }}
           >
             <div className={styles.labelWrapper}>
-              {item.icon && item.icon}
+              {item.icon}
               {item.label}
             </div>
           </li>

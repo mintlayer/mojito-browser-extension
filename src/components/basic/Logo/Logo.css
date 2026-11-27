@@ -1,5 +1,6 @@
 .logoContainer {
   position: relative;
+  overflow: visible;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -12,26 +13,34 @@
   margin: 0;
 }
 
+.logoContainer .logo path {
+  fill: var(--mo-accent);
+}
+
 .logoContainer .mojitoLettering {
+  font-family: var(--mo-font-display);
   font-size: 1.5rem;
-  color: var(--be-text-0);
+  font-weight: 800;
+  letter-spacing: var(--mo-tracking-wordmark);
+  color: var(--mo-word);
 }
 
 .logoContainer .mojitoLettering .testnetMark {
   font-size: 1.5rem;
-  color: rgb(var(--color-orange));
+  color: var(--mo-accent);
 }
 
 .testnetMessage {
   position: absolute;
-  bottom: -2px;
-  right: -1px;
+  bottom: -11px;
+  right: 0;
   display: flex;
   align-items: center;
-  color: rgb(var(--color-orange));
+  color: var(--mo-accent);
   border-radius: 20px;
-  font-size: 0.55rem;
-  font-weight: 600;
+  font: var(--mo-text-mono-badge);
+  letter-spacing: var(--mo-tracking-mono-badge);
+  text-transform: var(--mo-case-mono-badge);
   margin: 0;
   text-align: center;
 }

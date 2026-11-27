@@ -1,25 +1,27 @@
 .seg {
   display: inline-flex;
-  gap: 2px;
-  padding: 3px;
-  border-radius: 10px;
-  background: oklch(1 0 0 / 0.04);
-  border: 1px solid var(--be-line-soft);
+  gap: 4px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--mo-ink-50);
+  border: 1px solid var(--mo-border);
 }
 
 .item {
   border: none;
   background: transparent;
-  color: var(--be-text-2);
-  font-size: var(--font-size-sm);
-  font-weight: 600;
-  padding: 5px 12px;
-  border-radius: 8px;
+  color: var(--mo-ink-400);
+  font: var(--mo-text-mono-segment);
+  letter-spacing: var(--mo-tracking-mono-segment);
+  text-transform: var(--mo-case-mono-segment);
+  padding: 9px 15px;
+  border-radius: 10px;
   cursor: pointer;
   transition: all 150ms ease;
 }
 
 .on {
-  background: var(--be-amber-soft);
-  color: var(--be-amber);
+  background: var(--mo-surface);
+  color: var(--mo-ink-900);
+  box-shadow: 0 1px 3px rgba(14, 21, 34, 0.1);
 }

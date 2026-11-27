@@ -1,5 +1,6 @@
-import styles from './TxRow.module.css'
-import IconTile from '../../basic/IconTile/IconTile'
+import DirectionBadge from '../../basic/DirectionBadge/DirectionBadge'
+import ListRow from '../../basic/ListRow/ListRow'
+import { Portfolio } from '@Helpers'
 
 export interface DesignTx {
   id?: string | number
@@ -16,70 +17,64 @@ export interface DesignTx {
   from?: string
   name?: string
   mock?: boolean
+  hidden?: boolean
   onClick?: () => void
 }
 
-const TYPE_META: Record<
-  string,
-  { icon: string; color: string; label: string }
-> = {
-  receive: { icon: 'arrow_dn', color: 'var(--be-green)', label: 'Received' },
-  send: { icon: 'arrow_up', color: 'var(--be-amber)', label: 'Sent' },
-  mint: { icon: 'plus', color: 'var(--be-teal)', label: 'Minted' },
-  nft: { icon: 'card', color: 'var(--be-violet)', label: 'NFT received' },
-  dapp: { icon: 'flash', color: 'var(--be-violet)', label: 'dApp payment' },
-  burn: { icon: 'flash', color: 'var(--be-red)', label: 'Burned' },
-  swap: { icon: 'swap', color: 'var(--be-teal)', label: 'Swap' },
+const TITLES: Record<string, (t: DesignTx) => string> = {
+  receive: (t) => `Received ${t.sym}`,
+  send: (t) => `Sent ${t.sym}`,
+  mint: (t) => `Minted ${t.sym}`,
+  nft: () => 'NFT received',
+  dapp: (t) => (t.to ? `dApp payment · ${t.to}` : 'dApp payment'),
+  burn: (t) => `Burned ${t.sym}`,
+  swap: () => 'Swapped',
 }
 
-// Design-system transaction row (doc/ be-home.jsx TxRow).
+const INCOMING = ['receive', 'mint', 'nft']
+
+// One movement, as the mobile wallet's activity list draws it.
 const TxRow = ({ t }: { t: DesignTx }) => {
-  const meta = TYPE_META[t.type] || TYPE_META.send
-  const statusColor =
-    t.status === 'Confirmed'
-      ? 'var(--be-text-2)'
-      : t.status === 'Failed'
-        ? 'var(--be-red)'
-        : 'var(--be-amber)'
-  const incoming = t.type === 'receive' || t.type === 'mint'
+  const incoming = INCOMING.includes(t.type)
+  const pending =
+    !!t.status && t.status !== 'Confirmed' && t.status !== 'Failed'
+  const amount = t.hidden
+    ? Portfolio.MASK_AMOUNT
+    : t.type === 'nft'
+      ? t.name
+      : t.amount != null
+        ? `${incoming ? '+' : '-'}${t.amount} ${t.sym}`
+        : Portfolio.UNKNOWN_FIGURE
+  const meta =
+    t.status && t.status !== 'Confirmed'
+      ? t.status
+      : t.usd != null
+        ? t.hidden
+          ? Portfolio.MASK_WORTH
+          : Portfolio.formatFiat(t.usd)
+        : null
+  const metaTone = t.status === 'Failed' ? 'down' : pending ? 'pending' : 'flat'
   return (
-    <div
-      className={styles.row}
+    <ListRow
+      dataTestId="design-tx-row"
+      badge={
+        <DirectionBadge
+          direction={incoming ? 'in' : 'out'}
+          kind={
+            t.type === 'swap' ? 'swap' : t.type === 'dapp' ? 'stake' : undefined
+          }
+          outlined
+          pending={pending}
+        />
+      }
+      title={(TITLES[t.type] || TITLES.send)(t)}
+      caption={`${t.when ?? ''}${t.conf ? ` · ${t.conf} conf` : ''}`}
+      mutedCaption
+      amount={amount}
+      meta={meta}
+      metaTone={metaTone}
       onClick={t.onClick}
-      data-testid="design-tx-row"
-    >
-      <IconTile
-        icon={meta.icon}
-        color={meta.color}
-      />
-      <div className={styles.detail}>
-        <div className={styles.label}>
-          {meta.label}
-          {t.type === 'dapp' && <span className={styles.dim}> · {t.to}</span>}
-        </div>
-        <div className={styles.sub}>
-          {t.when}
-          {t.conf ? ` · ${t.conf} conf` : ''}
-        </div>
-      </div>
-      <div className={styles.right}>
-        <div className={`${styles.amount} ${incoming ? styles.in : ''}`}>
-          {t.type === 'nft'
-            ? t.name
-            : t.amount != null
-              ? `${incoming ? '+' : '−'}${t.amount} ${t.sym}`
-              : '—'}
-        </div>
-        {t.status && (
-          <div
-            className={styles.status}
-            style={{ color: statusColor }}
-          >
-            {t.status}
-          </div>
-        )}
-      </div>
-    </div>
+    />
   )
 }
 
