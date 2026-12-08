@@ -39,6 +39,9 @@ const CreateAccountPage = () => {
       mnemonic,
       walletType: btcAddressType,
       walletsToCreate: selectedWallets,
+      // CreateAccount only invokes this callback after the recovery phrase
+      // confirmation step succeeds.
+      recoveryPhraseVerified: true,
     }
     Account.saveAccount(data)
       .then((id: string) => {

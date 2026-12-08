@@ -1,14 +1,16 @@
 import { useState, useContext } from 'react'
-import { useParams } from 'react-router'
+import { Link, useParams } from 'react-router'
 import { AddressList, PopUp } from '@ComposedComponents'
 import { Button, PageWrapper } from '@BasicComponents'
 import { Wallet } from '@ContainerComponents'
 import { ReactComponent as IconQr } from '@Assets/images/icons-qr.svg'
 import { ReactComponent as IconSearch } from '@Assets/images/icon-search.svg'
-import { MintlayerContext, BitcoinContext } from '@Contexts'
+import { AccountContext, MintlayerContext, BitcoinContext } from '@Contexts'
 import styles from './AddressPage.module.css'
 
 const AddressPage = () => {
+  const { accountID, recoveryPhraseVerified, recoveryPhraseVerifiedAccountID } =
+    useContext(AccountContext)
   const {
     unusedAddresses: mintlayerUnusedAddresses,
     addressData: mlAddressData,
@@ -34,6 +36,28 @@ const AddressPage = () => {
     coinType === 'Mintlayer'
       ? mintlayerUnusedAddresses?.receive || ''
       : bitcoinAddress
+
+  if (
+    accountID &&
+    (recoveryPhraseVerified !== true ||
+      recoveryPhraseVerifiedAccountID !== accountID)
+  ) {
+    return (
+      <PageWrapper>
+        <div
+          className={styles.page}
+          role="status"
+        >
+          <h2 className={styles.title}>Back up your wallet first</h2>
+          <p>
+            Verify that you have safely backed up your recovery phrase before
+            receiving funds. Your wallet remains usable for other actions.
+          </p>
+          <Link to="/settings">Review wallet backup in Settings</Link>
+        </div>
+      </PageWrapper>
+    )
+  }
 
   return (
     <PageWrapper>
