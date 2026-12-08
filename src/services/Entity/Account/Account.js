@@ -10,11 +10,19 @@ import loadAccountSubRoutines from './loadWorkers'
 import NetworkTypeEntity from '../NetworkType/NetworkType'
 import { CURRENT_ENCRYPTION_VERSION } from '../../Crypto/Cipher/Cipher'
 import * as Passkey from '../../Crypto/Passkey/Passkey'
+import { validateMnemonic } from 'bip39'
 
 const getAccountVersion = (account) => account.encryptionVersion || 1
 
 const saveAccount = async (data) => {
-  const { name, password, mnemonic, walletType, walletsToCreate } = data
+  const {
+    name,
+    password,
+    mnemonic,
+    walletType,
+    walletsToCreate,
+    recoveryPhraseVerified = false,
+  } = data
   const {
     salt,
     encryptedMlTestnetPrivateKey,
@@ -41,6 +49,10 @@ const saveAccount = async (data) => {
     },
     walletType,
     walletsToCreate,
+    // This marker records only that the creation flow completed its phrase
+    // confirmation. Restore flows remain unverified; entering a phrase proves
+    // access, not that the user kept a separate backup.
+    recoveryPhraseVerified: recoveryPhraseVerified === true,
     htlsSecrets: {},
   }
 
@@ -99,6 +111,46 @@ const backupAccountToJSON = async (account) => {
 
 const restoreAccountFromJSON = async (json) => {
   await IndexedDB.restoreAccountFromJSON(json)
+}
+
+const verifyRecoveryPhrase = async (id, password, mnemonic) => {
+  if (!validateMnemonic(mnemonic))
+    throw new Error('RECOVERY_VERIFICATION_FAILED')
+
+  const { generateEncryptionKey, decryptSeed, generateSeed } =
+    await loadAccountSubRoutines()
+  try {
+    const account = await getAccount(id)
+    if (!account?.salt || !account?.seed?.btcEncryptedSeed)
+      throw new Error('RECOVERY_VERIFICATION_FAILED')
+
+    const { key } = await generateEncryptionKey({
+      password,
+      salt: account.salt,
+      version: getAccountVersion(account),
+    })
+    const [decryptedSeed, phraseSeed] = await Promise.all([
+      decryptSeed({
+        data: account.seed.btcEncryptedSeed,
+        iv: account.iv.btcIv,
+        tag: account.tag.btcTag,
+        key,
+      }),
+      generateSeed(mnemonic),
+    ])
+    if (
+      !decryptedSeed ||
+      decryptedSeed.error ||
+      !Buffer.from(decryptedSeed).equals(Buffer.from(phraseSeed))
+    ) {
+      throw new Error('RECOVERY_VERIFICATION_FAILED')
+    }
+
+    // The only persisted change is the public verification marker.
+    await updateAccount(id, { recoveryPhraseVerified: true })
+  } catch {
+    throw new Error('RECOVERY_VERIFICATION_FAILED')
+  }
 }
 
 const checkPasswordValidity = async (id, password) => {
@@ -441,4 +493,5 @@ export {
   unlockHtlsSecret,
   saveProvidedHtlsSecret,
   checkPasswordValidity,
+  verifyRecoveryPhrase,
 }

@@ -1,5 +1,5 @@
 import { useContext, useState } from 'react'
-import { useLocation } from 'react-router'
+import { useLocation, Link } from 'react-router'
 
 import {
   PageWrapper,
@@ -27,7 +27,12 @@ const DEFAULT_CHAIN = 'Mintlayer'
  */
 const ReceivePage = () => {
   const { state } = useLocation()
-  const { addresses } = useContext(AccountContext)
+  const {
+    addresses,
+    accountID,
+    recoveryPhraseVerified,
+    recoveryPhraseVerifiedAccountID,
+  } = useContext(AccountContext)
   const { networkType } = useContext(SettingsContext)
   const [chain, setChain] = useState(
     CHAINS.includes(state?.chain) ? state.chain : DEFAULT_CHAIN,
@@ -42,6 +47,32 @@ const ReceivePage = () => {
 
   const copyAddress = () => {
     if (address) navigator.clipboard?.writeText(address)
+  }
+
+  if (
+    accountID &&
+    (recoveryPhraseVerified !== true ||
+      recoveryPhraseVerifiedAccountID !== accountID)
+  ) {
+    return (
+      <PageWrapper className={styles.pageWrapper}>
+        <div className={styles.page}>
+          <div className={styles.header}>
+            <span className={styles.title}>Back up your wallet first</span>
+          </div>
+          <div
+            className={styles.body}
+            role="status"
+          >
+            <p>
+              Verify that you have safely backed up your recovery phrase before
+              receiving funds. Your wallet remains usable for other actions.
+            </p>
+            <Link to="/settings">Review wallet backup in Settings</Link>
+          </div>
+        </div>
+      </PageWrapper>
+    )
   }
 
   return (

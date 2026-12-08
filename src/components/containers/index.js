@@ -31,6 +31,7 @@ import SettingsBackup from './Settings/SettingsBackup/SettingsBackup'
 import SettingsSection from './Settings/SettingsSection/SettingsSection.tsx'
 import SettingsConnections from './Settings/SettingsConnections/SettingsConnections.tsx'
 import SettingsPasskey from './Settings/SettingsPasskey/SettingsPasskey'
+import SettingsRecoveryVerification from './Settings/SettingsRecoveryVerification/SettingsRecoveryVerification'
 
 import SignMessage from './Message/SignMessage/SignMessage'
 import VerifyMessage from './Message/VerifyMessage/VerifyMessage'
@@ -69,6 +70,7 @@ const Settings = {
   SettingsSection,
   SettingsConnections,
   SettingsPasskey,
+  SettingsRecoveryVerification,
 }
 
 const RestoreAccount = {

@@ -7,6 +7,7 @@ import {
   stampWalletLock,
 } from '@Browser'
 import { AppInfo, LOGIN_TIMEOUT_MINUTES } from '@Constants'
+import { Account } from '@Entities'
 
 const AccountContext = createContext()
 
@@ -21,6 +22,10 @@ const AccountProvider = ({ value: propValue, children }) => {
   const [addresses, setAddresses] = useState('')
   const [accountID, setAccountID] = useState('')
   const [accountName, setAccountName] = useState('')
+  const [recoveryPhraseVerification, setRecoveryPhraseVerification] = useState({
+    accountID: '',
+    verified: false,
+  })
   const [accounts, setAccounts] = useState(null)
   const [balanceLoading, setBalanceLoading] = useState(false)
   const [deletingAccount, setDeletingAccount] = useState(undefined)
@@ -202,6 +207,34 @@ const AccountProvider = ({ value: propValue, children }) => {
     lastPersistedActivityRef.current = now
   }
 
+  useEffect(() => {
+    if (!accountID) return undefined
+
+    let active = true
+    Account.getAccount(accountID)
+      .then((account) => {
+        if (active) {
+          setRecoveryPhraseVerification({
+            accountID,
+            verified: account?.recoveryPhraseVerified === true,
+          })
+        }
+      })
+      .catch(() => {
+        if (active)
+          setRecoveryPhraseVerification({ accountID, verified: false })
+      })
+
+    return () => {
+      active = false
+    }
+  }, [accountID])
+
+  const verifyRecoveryPhrase = async (password, phrase) => {
+    await Account.verifyRecoveryPhrase(accountID, password, phrase)
+    setRecoveryPhraseVerification({ accountID, verified: true })
+  }
+
   const value = {
     accountRegistryName,
     addresses,
@@ -211,6 +244,11 @@ const AccountProvider = ({ value: propValue, children }) => {
     setLoginTimeoutLimit,
     logout,
     accountID,
+    recoveryPhraseVerified:
+      recoveryPhraseVerification.accountID === accountID &&
+      recoveryPhraseVerification.verified,
+    recoveryPhraseVerifiedAccountID: recoveryPhraseVerification.accountID,
+    verifyRecoveryPhrase,
     setAccountID: setId,
     balanceLoading,
     setBalanceLoading,
