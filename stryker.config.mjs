@@ -10,20 +10,30 @@ const SKIPPED = /(\.test\.|\.d\.ts$|\/index\.js$|\.worker\.js$)/
 const git = (command) =>
   execSync(`git ${command}`, { encoding: 'utf8' }).split('\n').filter(Boolean)
 
-const changedFiles = () => {
-  const base = process.env.MUTATE_BASE
-    ? git(`merge-base HEAD ${process.env.MUTATE_BASE}`)[0]
-    : 'HEAD'
-  return [
-    ...new Set([
-      ...git(`diff --name-only --diff-filter=d ${base}`),
-      ...git('ls-files --others --exclude-standard'),
-    ]),
-  ].filter((file) => existsSync(file))
-}
+const base = process.env.MUTATE_BASE
+  ? git(`merge-base HEAD ${process.env.MUTATE_BASE}`)[0]
+  : 'HEAD'
 
-const changed = changedFiles()
-const mutate = changed.filter((file) => LOGIC.test(file) && !SKIPPED.test(file))
+const isLogic = (file) =>
+  LOGIC.test(file) && !SKIPPED.test(file) && existsSync(file)
+
+const newFiles = git('ls-files --others --exclude-standard').filter(isLogic)
+
+const changedRanges = (file) =>
+  git(`diff -U0 ${base} -- ${file}`)
+    .map((line) => /^@@ -\S+ \+(\d+)(?:,(\d+))? @@/.exec(line))
+    .filter((hunk) => hunk && hunk[2] !== '0')
+    .map(([, start, count = '1']) => {
+      const first = Number(start)
+      return `${file}:${first}-${first + Number(count) - 1}`
+    })
+
+const changedFiles = git(`diff --name-only --diff-filter=d ${base}`).filter(
+  (file) => isLogic(file) && !newFiles.includes(file),
+)
+
+const mutate = [...newFiles, ...changedFiles.flatMap(changedRanges)]
+const mutatedFiles = [...newFiles, ...changedFiles]
 
 const ownTests = (file) => {
   const stem = path.basename(file).replace(/\.\w+$/, '')
@@ -33,7 +43,7 @@ const ownTests = (file) => {
     .filter((name) => TEST.test(name))
 }
 
-const tests = mutate.flatMap(ownTests)
+const tests = [...new Set(mutatedFiles.flatMap(ownTests))]
 
 export default {
   testRunner: 'jest',

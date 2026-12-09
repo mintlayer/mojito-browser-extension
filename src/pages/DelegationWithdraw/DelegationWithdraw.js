@@ -1,183 +1,172 @@
-import { useCallback, useEffect, useContext, useState } from 'react'
-import { useNavigate, useParams } from 'react-router'
+import { useContext, useState } from 'react'
+import { Navigate, useParams } from 'react-router'
 
-import { SendMlTransaction } from '@ContainerComponents'
-import { VerticalGroup } from '@LayoutComponents'
-import { useExchangeRates, useMlWalletInfo } from '@Hooks'
 import {
-  AccountContext,
-  MintlayerContext,
-  SettingsContext,
-  TransactionContext,
-} from '@Contexts'
+  AmountEntry,
+  DelegationPill,
+  SecurityNote,
+  StepScreen,
+} from '@ComposedComponents'
+import { PageWrapper } from '@BasicComponents'
+import { useFeeQuote, useMlWalletInfo } from '@Hooks'
+import { AccountContext, MintlayerContext, SettingsContext } from '@Contexts'
 import { AppInfo } from '@Constants'
-import { DelegationWithdrawBalance } from '@Helpers'
+import {
+  BuildError,
+  DelegationWithdrawBalance,
+  Pending,
+  Portfolio,
+  Send,
+  Staking,
+} from '@Helpers'
 import { Mintlayer } from '@APIs'
 
-import './DelegationWithdraw.css'
-import { Error, PageWrapper } from '@BasicComponents'
-import { Loading } from '@ComposedComponents'
+import { maturityOf } from '../StakePage/stakingMaturity'
+import styles from './DelegationWithdraw.module.css'
+
+const WITHDRAW_STEPS = 2
 
 const DelegationWithdrawPage = () => {
   const { delegationId } = useParams()
-  const walletType = {
-    name: 'Mintlayer',
-    ticker: 'ML',
-    chain: 'mintlayer',
-  }
-  const transactionMode = AppInfo.ML_TRANSACTION_MODES.WITHDRAW
   const { accountID } = useContext(AccountContext)
-  const { client, mlDelegationList } = useContext(MintlayerContext)
+  const { client, mlDelegationList, currentHeight } =
+    useContext(MintlayerContext)
   const { networkType } = useContext(SettingsContext)
-  const [totalFeeCrypto, setTotalFeeCrypto] = useState(0)
-  const navigate = useNavigate()
-  const tokenName = 'ML'
-  const fiatName = 'USD'
-  const [transactionData] = useState({
-    fiatName,
-    tokenName,
-  })
-  const goBackToWallet = () => {
-    setDelegationStep(1)
-    navigate('/staking')
+  const wallet = useMlWalletInfo()
+  const { utxos } = wallet
+  const [entered, setEntered] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const [submitError, setSubmitError] = useState('')
+
+  const delegation = mlDelegationList?.find(
+    (one) => one.delegation_id === delegationId,
+  )
+  const delegated = delegation?.balance?.decimal || 0
+  const { ready, syncing } = Staking.readinessOf(wallet)
+
+  const build = async () => {
+    const [delegation_details] = await Mintlayer.getDelegationDetails([
+      delegationId,
+    ])
+    const transaction = await client.buildTransaction({
+      type: 'DelegationWithdraw',
+      params: {
+        delegation_id: delegationId,
+        amount: Number(entered),
+        delegation_details,
+      },
+      opts: { withUTXO: utxos },
+    })
+    return DelegationWithdrawBalance.enforceTransactionBalance(transaction, {
+      networkType,
+    }).transaction
   }
-  const { setDelegationStep } = useContext(TransactionContext)
-  const [isFormValid, setFormValid] = useState(false)
-  const [transactionInformation, setTransactionInformation] = useState(null)
-  const [feeLoading, setFeeLoading] = useState(false)
-  const [feeError, setFeeError] = useState('')
-  const currentDelegationInfo = mlDelegationList.find(
-    (d) => d.delegation_id === delegationId,
-  )
 
-  const { exchangeRate } = useExchangeRates(tokenName, fiatName)
-  const {
-    balance: mlBalance,
-    utxos,
-    unusedAddresses,
-    fetchingBalances,
-    fetchingUtxos,
-  } = useMlWalletInfo()
-  const maxValueToken = currentDelegationInfo?.balance?.decimal || 0
-
-  const transaction_conditions =
-    utxos.length > 0 &&
-    mlBalance > 0 &&
-    unusedAddresses.change &&
-    unusedAddresses.receive
-
-  const loading = fetchingBalances || fetchingUtxos
-
-  const buildWithdrawTransaction = useCallback(
-    async ({ amount, delegation_id }) => {
-      const [delegation_details] = await Mintlayer.getDelegationDetails([
-        delegation_id,
-      ])
-
-      const transaction = await client.buildTransaction({
-        type: 'DelegationWithdraw',
-        params: { delegation_id, amount, delegation_details },
-        ...(utxos.length ? { opts: { withUTXO: utxos } } : {}),
-      })
-
-      // The SDK's fee-convergence loop can re-subtract the fee from its
-      // internally-built withdrawal output (shared-object aliasing), producing
-      // an unbalanced transaction; verify and repair before preview/signing.
-      return DelegationWithdrawBalance.enforceTransactionBalance(transaction, {
-        networkType,
-      }).transaction
-    },
-    [client, utxos, networkType],
-  )
-
-  useEffect(() => {
-    const buildTransaction = async () => {
-      if (
-        transaction_conditions &&
-        delegationId &&
-        transactionInformation?.amount > 0
-      ) {
-        setFeeLoading(true)
-        setFeeError('')
-        try {
-          const transaction = await buildWithdrawTransaction({
-            amount: transactionInformation.amount,
-            delegation_id: transactionInformation.to,
-          })
-          setTotalFeeCrypto(transaction.JSONRepresentation.fee.decimal)
-        } catch (error) {
-          console.error('Fee calculation failed:', error)
-          setTotalFeeCrypto(0)
-          setFeeError(error.message || 'Fee calculation failed')
-        } finally {
-          setFeeLoading(false)
-        }
-      }
-    }
-    buildTransaction()
-  }, [
-    transaction_conditions,
-    transactionInformation,
-    buildWithdrawTransaction,
-    unusedAddresses,
-    delegationId,
-  ])
-
-  useEffect(() => {
-    if (!accountID) {
-      navigate('/dashboard')
-    }
-  }, [accountID, navigate])
+  const quote = useFeeQuote({
+    enabled: ready && Boolean(client) && Number(entered) > 0,
+    request: `${delegationId}:${entered}:${utxos.length}`,
+    quote: build,
+    fallback: BuildError.FEE_FAILED,
+  })
 
   if (!accountID) {
-    return null
+    return (
+      <Navigate
+        to="/dashboard"
+        replace
+      />
+    )
   }
 
-  const createTransaction = async (transactionInfo) => {
-    setTransactionInformation(transactionInfo)
-  }
+  const check = Staking.checkWithdrawal({
+    amount: entered,
+    balance: delegated,
+  })
+  const waitingNow = () =>
+    Pending.withdrawalWaiting(
+      Pending.readPending(accountID, networkType),
+      delegationId,
+    )
+  const waiting = waitingNow()
+  const notice = waiting
+    ? Pending.WITHDRAWAL_WAITING
+    : !ready && !syncing
+      ? Staking.NOT_READY
+      : check.message || quote.error || submitError
+  const canReview =
+    !waiting &&
+    ready &&
+    check.valid &&
+    quote.fee !== null &&
+    !quote.loading &&
+    !submitting
 
-  const confirmMlTransaction = async () => {
-    const transaction = await buildWithdrawTransaction({
-      amount: transactionInformation.amount,
-      delegation_id: transactionInformation.to,
-    })
-    const result = await client.signTransaction(transaction)
-    return result
+  const review = async () => {
+    if (waitingNow()) {
+      setSubmitError(Pending.WITHDRAWAL_WAITING)
+      return
+    }
+    setSubmitting(true)
+    setSubmitError('')
+    try {
+      await client.signTransaction(await build())
+    } catch (error) {
+      setSubmitError(BuildError.messageOf(error, BuildError.FEE_FAILED))
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
-    <PageWrapper>
-      <div className="page">
-        <VerticalGroup>
-          {loading ? (
-            <div className="page-loading">
-              <Loading />
-            </div>
-          ) : (
-            <></>
-          )}
-          <SendMlTransaction
-            totalFeeCrypto={totalFeeCrypto}
-            feeLoading={feeLoading}
-            feeError={feeError}
-            transactionData={transactionData}
-            exchangeRate={exchangeRate}
-            maxValueInToken={maxValueToken}
-            onSendTransaction={createTransaction}
-            setFormValidity={setFormValid}
-            isFormValid={transaction_conditions && isFormValid}
-            confirmTransaction={confirmMlTransaction}
-            goBackToWallet={goBackToWallet}
-            preEnterAddress={delegationId}
-            transactionMode={transactionMode}
-            walletType={walletType}
+    <PageWrapper className={styles.pageWrapper}>
+      <StepScreen
+        total={WITHDRAW_STEPS}
+        current={1}
+        title="Withdraw"
+        actionLabel={submitting ? 'Preparing…' : 'Review'}
+        actionDisabled={!canReview}
+        onSubmit={review}
+        dataTestId="withdraw-step"
+        beforeAction={
+          <SecurityNote
+            icon="info"
+            text={Staking.withdrawalLock(
+              maturityOf(currentHeight, networkType),
+            )}
           />
-          {!transaction_conditions && (
-            <Error error="Insufficient funds for the fee. Please wait for the wallet to sync or add coins to the wallet." />
-          )}
-        </VerticalGroup>
-      </div>
+        }
+      >
+        <DelegationPill
+          poolId={delegation?.pool_id}
+          delegationId={delegationId}
+          dataTestId="withdraw-source"
+        />
+
+        <AmountEntry
+          value={entered}
+          unit="ML"
+          decimals={AppInfo.ML_DECIMALS}
+          onChange={setEntered}
+          testIdPrefix="withdraw"
+          available={Portfolio.formatQuantity(delegated, 4, 'ML')}
+          onMax={() =>
+            setEntered(
+              Send.maxAmount({
+                balance: delegated,
+                fee: 0,
+                decimals: AppInfo.ML_DECIMALS,
+                feeIncluded: false,
+              }),
+            )
+          }
+          fee={Send.feeText({
+            ...quote,
+            symbol: 'ML',
+            suffix: ', taken from the amount',
+          })}
+          notice={notice}
+        />
+      </StepScreen>
     </PageWrapper>
   )
 }

@@ -1,15 +1,18 @@
-import { KV } from '@BasicComponents'
-import { SecurityNote } from '@ComposedComponents'
+import { DetailCard, SecurityNote } from '@ComposedComponents'
 
 import styles from './WalletDetails.module.css'
 
 const WalletDetails = ({ fileContent }) => (
   <div className={styles.details}>
-    <KV
+    <DetailCard
+      dataTestId="backup-wallet-details"
       rows={[
-        ['Wallet name', fileContent.name],
-        ['Wallet ID', `#${fileContent.id}`],
-        ['Assets', fileContent.walletsToCreate.join(', ').toUpperCase()],
+        { label: 'Wallet name', value: fileContent.name },
+        { label: 'Wallet ID', value: `#${fileContent.id}` },
+        {
+          label: 'Assets',
+          value: fileContent.walletsToCreate.join(', ').toUpperCase(),
+        },
       ]}
     />
     <div className={styles.note}>

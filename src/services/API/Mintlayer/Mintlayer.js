@@ -16,7 +16,7 @@ const MINTLAYER_ENDPOINTS = {
   GET_BLOCK_HASH: '/chain/:address',
   GET_BLOCK_DATA: '/block/:address',
   GET_POOL_DATA: '/pool/:address',
-  GET_NFT: '/nft/:tokenId',
+  GET_POOL_BLOCK_STATS: '/pool/:address/block-stats',
   GET_ORDER_DATA: '/order/:hash',
   GET_TOKEN: '/token/:tokenId',
   GET_ORDERS_PAIR: '/order/pair/:pair',
@@ -193,71 +193,10 @@ const getAddressData = (address, network) => {
   return data
 }
 
-// Failures are rethrown: an offline wallet must surface fetchError in the
-// provider instead of rendering a 0.00 balance that reads as "funds gone".
-const getAddressBalance = async (address) => {
-  const response = await getAddressData(address)
-  const data = JSON.parse(response)
-  const balance = {
-    balanceInAtoms:
-      data && data.coin_balance && data.coin_balance.atoms
-        ? data.coin_balance.atoms
-        : 0,
-  }
-  const balanceLocked = {
-    balanceInAtoms:
-      data && data.locked_coin_balance && data.locked_coin_balance.atoms
-        ? data.locked_coin_balance.atoms
-        : 0,
-  }
-  return { balance, balanceLocked }
-}
-
-// Sums atom strings with BigInt math: values above 2^53 keep their
-// precision and non-numeric atom strings cannot poison the total.
-const sumAtomStrings = (values) =>
-  values.reduce((total, value) => {
-    const atoms = String(value ?? '').trim()
-    return /^-?\d+$/.test(atoms) ? total + BigInt(atoms) : total
-  }, 0n)
-
-export const getWalletBalance = async (addresses) => {
-  const balancePromises = addresses.map((address) => getAddressBalance(address))
-  const balances = await Promise.all(balancePromises)
-  const totalBalance = {
-    balanceInAtoms: Number(
-      sumAtomStrings(balances.map((entry) => entry.balance.balanceInAtoms)),
-    ),
-  }
-  const lockedBalance = {
-    balanceInAtoms: Number(
-      sumAtomStrings(
-        balances.map((entry) => entry.balanceLocked.balanceInAtoms),
-      ),
-    ),
-  }
-  return { totalBalance, lockedBalance }
-}
-
 const getAddressTransactionIds = async (address) => {
   const response = await getAddressData(address)
   const data = JSON.parse(response)
   return data.transaction_history
-}
-
-const getWalletTransactionIds = async (addresses) => {
-  const receivingTransactionsPromises = addresses.map((address) =>
-    getAddressTransactionIds(address),
-  )
-  const receivingTransactions = await Promise.all(receivingTransactionsPromises)
-  return receivingTransactions.flat()
-}
-
-const getWalletTransactions = async (addresses) => {
-  const txids = await getWalletTransactionIds(addresses)
-  const transactionsPromises = txids.map((txid) => getTransactionData(txid))
-  const transactionsData = await Promise.all(transactionsPromises)
-  return transactionsData
 }
 
 const getTransactionData = async (txid) => {
@@ -298,21 +237,6 @@ const getAddressUtxo = (address) =>
 
 const getWalletUtxos = (addresses) => {
   const utxosPromises = addresses.map((address) => getAddressUtxo(address))
-  return Promise.all(utxosPromises)
-}
-
-const getAddressSpendableUtxo = (address) =>
-  tryServers(
-    MINTLAYER_ENDPOINTS.GET_ADDRESS_SPENDABLE_UTXO.replace(
-      ':address',
-      encodeURIComponent(address),
-    ),
-  )
-
-const getWalletSpendableUtxos = (addresses) => {
-  const utxosPromises = addresses.map((address) =>
-    getAddressSpendableUtxo(address),
-  )
   return Promise.all(utxosPromises)
 }
 
@@ -821,14 +745,6 @@ const resolveNftImage = async (ipfsUri, networkType) => {
   return blobUrl
 }
 
-const getAddressDelegations = (address) =>
-  tryServers(
-    MINTLAYER_ENDPOINTS.GET_ADDRESS_DELEGATIONS.replace(
-      ':address',
-      encodeURIComponent(address),
-    ),
-  )
-
 const getDelegation = (delegation) =>
   tryServers(
     MINTLAYER_ENDPOINTS.GET_DELEGATION.replace(
@@ -837,67 +753,11 @@ const getDelegation = (delegation) =>
     ),
   )
 
-const getPool = (pool) =>
-  tryServers(
-    MINTLAYER_ENDPOINTS.GET_POOL_DATA.replace(
-      ':address',
-      encodeURIComponent(pool),
-    ),
-  )
-
-const getBlockDataByHeight = (height) => {
-  return tryServers(
-    MINTLAYER_ENDPOINTS.GET_BLOCK_HASH.replace(
-      ':address',
-      encodeURIComponent(height),
-    ),
-  )
-    .then(JSON.parse)
-    .then((response) => {
-      return tryServers(
-        MINTLAYER_ENDPOINTS.GET_BLOCK_DATA.replace(
-          ':address',
-          encodeURIComponent(response),
-        ),
-      )
-    })
-}
-
-const getBlockDataByHash = (hash) => {
-  return tryServers(
-    MINTLAYER_ENDPOINTS.GET_BLOCK_DATA.replace(
-      ':address',
-      encodeURIComponent(hash),
-    ),
-  )
-}
-
-const getWalletDelegations = (addresses) => {
-  const delegationsPromises = addresses.map((address) =>
-    getAddressDelegations(address),
-  )
-  return Promise.all(delegationsPromises).then((results) =>
-    results.flatMap(JSON.parse),
-  )
-}
 const getDelegationDetails = (delegations) => {
   const delegationsPromises = delegations.map((delegation) =>
     getDelegation(delegation),
   )
   return Promise.all(delegationsPromises).then((results) =>
-    results.flatMap(JSON.parse),
-  )
-}
-const getBlocksData = (heights) => {
-  const heightsPromises = heights.map((height) => getBlockDataByHeight(height))
-  return Promise.all(heightsPromises).then((results) =>
-    results.flatMap(JSON.parse),
-  )
-}
-
-const getPoolsData = (pools) => {
-  const poolsPromises = pools.map((pool) => getPool(pool))
-  return Promise.all(poolsPromises).then((results) =>
     results.flatMap(JSON.parse),
   )
 }
@@ -950,15 +810,26 @@ const getAllTokensData = async (networkType) => {
   }
 }
 
-const getOrdersListByPair = async (pair) => {
+const ORDERS_PAGE_SIZE = 100
+const ORDERS_MAX_PAGES = 10
+
+const getOrdersListByPair = async (pair, signal) => {
   try {
-    const response = await tryServers(
-      MINTLAYER_ENDPOINTS.GET_ORDERS_PAIR.replace(
-        ':pair',
-        encodeURIComponent(pair),
-      ),
+    const endpoint = MINTLAYER_ENDPOINTS.GET_ORDERS_PAIR.replace(
+      ':pair',
+      encodeURIComponent(pair),
     )
-    return JSON.parse(response)
+    const orders = new Map()
+    for (let page = 0; page < ORDERS_MAX_PAGES && !signal?.aborted; page++) {
+      const batch = JSON.parse(
+        await tryServers(
+          `${endpoint}?items=${ORDERS_PAGE_SIZE}&offset=${page * ORDERS_PAGE_SIZE}`,
+        ),
+      )
+      batch.forEach((order) => orders.set(order.order_id, order))
+      if (batch.length < ORDERS_PAGE_SIZE) break
+    }
+    return [...orders.values()]
   } catch (error) {
     console.error(`Failed to fetch orders for pair ${pair}:`, error)
     throw error
@@ -967,30 +838,20 @@ const getOrdersListByPair = async (pair) => {
 
 export {
   getAddressData,
-  getAddressBalance,
   getAddressTransactionIds,
-  getWalletTransactionIds,
-  getWalletTransactions,
   getTransactionData,
   getAddressTransactions,
   requestMintlayer,
   getAddressUtxo,
   getWalletUtxos,
-  getAddressSpendableUtxo,
-  getWalletSpendableUtxos,
-  getAddressDelegations,
-  getWalletDelegations,
   getDelegationDetails,
   getChainTip,
   broadcastTransaction,
   getFeesEstimates,
-  getBlocksData,
-  getBlockDataByHash,
   getTokenById,
   getTokensData,
   resolveTokenIcon,
   resolveNftImage,
-  getPoolsData,
   getNftsData,
   getOrderById,
   MINTLAYER_ENDPOINTS,

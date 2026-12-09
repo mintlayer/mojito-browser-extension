@@ -141,15 +141,19 @@ test('Input component - password reveal follows the mobile eye', () => {
   const toggle = screen.getByTestId('toggle-password')
 
   expect(toggle).toHaveAttribute('type', 'button')
+  expect(toggle).toHaveAccessibleName('Show password')
+  expect(toggle).toHaveAttribute('aria-pressed', 'false')
   expect(input).toHaveAttribute('type', 'password')
   expect(screen.getByTestId('icon-eye')).toBeInTheDocument()
 
   fireEvent.click(toggle)
   expect(input).toHaveAttribute('type', 'text')
+  expect(toggle).toHaveAttribute('aria-pressed', 'true')
   expect(screen.getByTestId('icon-eye_off')).toBeInTheDocument()
 
   fireEvent.click(toggle)
   expect(input).toHaveAttribute('type', 'password')
+  expect(toggle).toHaveAttribute('aria-pressed', 'false')
   expect(screen.getByTestId('icon-eye')).toBeInTheDocument()
 })
 

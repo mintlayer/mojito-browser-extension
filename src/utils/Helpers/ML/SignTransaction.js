@@ -38,6 +38,8 @@ import {
   TotalSupply,
   Amount,
   encode_witness_no_signature,
+  encode_output_issue_nft,
+  get_token_id,
 } from '../../../services/Crypto/Mintlayer/@mintlayerlib-js/wasm_wrappers.js'
 import { getOutputs } from '../../../services/Crypto/Mintlayer/Mintlayer.js'
 // Shared signer-exact account-command input predicate (both input_type
@@ -92,6 +94,20 @@ export function mergeUint8Arrays(arrays) {
 // behave identically; callers should pass the live chain tip and a fee
 // rate derived from network fee estimates.
 const DEFAULT_FEE_RATE_PER_KB = BigInt(Math.ceil(100000000000 / 1000))
+
+const issuedNftId = (outputs, inputs, chainTip, network) => {
+  const issuances = outputs.filter((output) => output.type === 'IssueNft')
+  if (issuances.length === 0) return null
+  if (issuances.length > 1) {
+    throw new Error('Only one NFT can be issued per transaction')
+  }
+  const tokenId = get_token_id(mergeUint8Arrays(inputs), chainTip, network)
+  const claimed = issuances[0].token_id
+  if (claimed && claimed !== tokenId) {
+    throw new Error('The NFT token id does not match the transaction inputs')
+  }
+  return tokenId
+}
 
 export function getTransactionBINrepresentation(
   transactionJSONrepresentation,
@@ -217,6 +233,12 @@ export function getTransactionBINrepresentation(
     })
 
   const inputsArray = [...inputCommands, ...inputsIds]
+  const nftTokenId = issuedNftId(
+    transactionJSONrepresentation.outputs,
+    inputsArray,
+    chainTip,
+    network,
+  )
 
   const outputsArrayItems = transactionJSONrepresentation.outputs.map(
     (output) => {
@@ -300,6 +322,24 @@ export function getTransactionBINrepresentation(
           supply_amount, // ok
           is_token_freezable, // ok
           chainTip, // ok
+          network,
+        )
+      }
+
+      if (output.type === 'IssueNft') {
+        const { data } = output
+        return encode_output_issue_nft(
+          nftTokenId,
+          output.destination,
+          data.name.string,
+          data.ticker.string,
+          data.description.string,
+          new TextEncoder().encode(data.media_hash.string),
+          null,
+          data.media_uri.string,
+          data.icon_uri.string,
+          data.additional_metadata_uri.string,
+          chainTip,
           network,
         )
       }
@@ -389,6 +429,40 @@ export function getTransactionBINrepresentation(
   }
 }
 
+export const INTENT_WITH_ORDER_FILL =
+  'An intent cannot be signed with a transaction that fills an order: no key signs that input.'
+export const INTENT_WITHOUT_KEY =
+  'The wallet holds no key for an input of this transaction, so it cannot sign the intent.'
+
+export const fillsOrder = (transactionJSONrepresentation) =>
+  Array.isArray(transactionJSONrepresentation?.inputs) &&
+  transactionJSONrepresentation.inputs.some(
+    (input) => input?.input?.command === 'FillOrder',
+  )
+
+const claimsHtlc = (htlc, { secret, addressesPrivateKeys }) =>
+  Boolean(secret && addressesPrivateKeys[htlc.spend_key])
+
+export const inputSignerAddress = (
+  input,
+  outputs,
+  { secret, addressesPrivateKeys },
+) => {
+  const htlc = input.utxo?.htlc
+  if (htlc) {
+    if (claimsHtlc(htlc, { secret, addressesPrivateKeys })) {
+      return htlc.spend_key
+    }
+    return addressesPrivateKeys[htlc.refund_key] ? htlc.refund_key : null
+  }
+  if (input.input.account_type === 'DelegationBalance') {
+    return outputs[0].destination
+  }
+  return (
+    input.utxo?.destination || input.input.authority || input.input.destination
+  )
+}
+
 export function getTransactionHEX(
   {
     transactionBINrepresentation,
@@ -449,6 +523,14 @@ export function getTransactionHEX(
         network,
       )
     }
+    if (input.utxo.type === 'IssueNft') {
+      return getOutputs({
+        type: 'IssueNft',
+        utxo: input,
+        chainTip: blockHeight,
+        networkType,
+      })
+    }
     if (input.utxo.type === 'LockThenTransfer') {
       return getOutputs({
         amount: BigInt(input.utxo.value.amount.atoms).toString(),
@@ -482,12 +564,14 @@ export function getTransactionHEX(
         return encode_witness_no_signature()
       }
 
-      if (input?.utxo?.htlc) {
-        const spend_address = input?.utxo?.htlc?.spend_key
-        const refund_address = input?.utxo?.htlc?.refund_key
+      const address = inputSignerAddress(
+        input,
+        transactionJSONrepresentation.outputs,
+        { secret, addressesPrivateKeys },
+      )
 
-        if (secret && addressesPrivateKeys[spend_address]) {
-          const address = input?.utxo?.htlc?.spend_key
+      if (input?.utxo?.htlc) {
+        if (claimsHtlc(input.utxo.htlc, { secret, addressesPrivateKeys })) {
           const addressPrivateKey = addressesPrivateKeys[address]
 
           const secretuint8Array = secret
@@ -510,8 +594,7 @@ export function getTransactionHEX(
             network,
           )
           return witness
-        } else if (addressesPrivateKeys[refund_address]) {
-          const address = input?.utxo?.htlc?.refund_key
+        } else if (address) {
           const addressPrivateKey = addressesPrivateKeys[address]
 
           const additionalInfo = {
@@ -536,19 +619,6 @@ export function getTransactionHEX(
           return null
         }
       } else {
-        let address =
-          input?.utxo?.destination ||
-          input?.input?.authority ||
-          input?.input?.destination
-
-        // for delegation withdraws, the address is in outputs
-        if (
-          transactionJSONrepresentation.inputs[0].input.account_type ===
-          'DelegationBalance'
-        ) {
-          address = transactionJSONrepresentation.outputs[0].destination
-        }
-
         const addressPrivateKey = addressesPrivateKeys[address]
 
         const additionalInfo = {
@@ -584,12 +654,27 @@ export function getTransactionHEX(
   return txHash
 }
 
+export const getTransactionId = ({ inputs, outputs }) =>
+  get_transaction_id(
+    encode_transaction(
+      mergeUint8Arrays(inputs),
+      mergeUint8Arrays(outputs),
+      BigInt(0),
+    ),
+    true,
+  )
+
 export function getTransactionIntent({
   intent,
   transactionBINrepresentation,
   transactionJSONrepresentation,
   addressesPrivateKeys,
+  secret = null,
 }) {
+  if (fillsOrder(transactionJSONrepresentation)) {
+    throw new Error(INTENT_WITH_ORDER_FILL)
+  }
+
   const inputsArray = transactionBINrepresentation.inputs
   const outputsArray = transactionBINrepresentation.outputs
   const transaction = encode_transaction(
@@ -604,17 +689,18 @@ export function getTransactionIntent({
   )
 
   const sign_challenges = transactionJSONrepresentation.inputs.map((input) => {
-    const address =
-      input?.utxo?.destination ||
-      input?.input?.authority ||
-      input?.input?.destination
+    const address = inputSignerAddress(
+      input,
+      transactionJSONrepresentation.outputs,
+      { secret, addressesPrivateKeys },
+    )
     const addressPrivateKey = addressesPrivateKeys[address]
+    if (!addressPrivateKey) throw new Error(INTENT_WITHOUT_KEY)
 
     const signature = sign_challenge(addressPrivateKey, intent_message)
 
     return Array.from(signature)
   })
-  // sign_challenge
 
   const encodedIntent = encode_signed_transaction_intent(
     intent_message,

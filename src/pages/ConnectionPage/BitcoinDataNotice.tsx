@@ -1,4 +1,4 @@
-import { Toggle } from '@BasicComponents'
+import { Switch } from '@BasicComponents'
 
 import styles from './BitcoinDataNotice.module.css'
 
@@ -10,34 +10,26 @@ interface BitcoinDataNoticeProps {
 const BitcoinDataNotice = ({
   provideBitcoinData,
   onToggle,
-}: BitcoinDataNoticeProps) => {
-  return (
-    <div className={styles.section}>
-      <div className={styles.toggleRow}>
-        <div className={styles.toggleText}>
-          <span className={styles.toggleTitle}>Provide Bitcoin data</span>
-          <span className={styles.toggleDescription}>
-            Addresses and public keys
-          </span>
-        </div>
-        <Toggle
-          label=""
-          name="provideBitcoinData"
-          toggled={provideBitcoinData}
-          onClick={onToggle}
-        />
+}: BitcoinDataNoticeProps) => (
+  <div
+    className={styles.card}
+    data-testid="bitcoin-data"
+  >
+    <div className={styles.row}>
+      <div className={styles.text}>
+        <span className={styles.title}>Provide Bitcoin data</span>
+        <span className={styles.caption}>
+          Your Bitcoin addresses and their public keys. Needed for HTLC atomic
+          swaps.
+        </span>
       </div>
-
-      <div className={styles.infoBlock}>
-        <span className={styles.infoIcon}>i</span>
-        <p className={styles.infoText}>
-          <strong>Note:</strong> This option is mandatory when connecting to
-          HTLC Atomic Swaps dApps. It provides both Bitcoin addresses and public
-          keys required for cross-chain transactions.
-        </p>
-      </div>
+      <Switch
+        label="Provide Bitcoin data"
+        checked={provideBitcoinData}
+        onChange={onToggle}
+      />
     </div>
-  )
-}
+  </div>
+)
 
 export default BitcoinDataNotice

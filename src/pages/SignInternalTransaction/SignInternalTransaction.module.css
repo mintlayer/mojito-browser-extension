@@ -1,44 +1,41 @@
+.pageWrapper {
+  padding: 0;
+  background: var(--mo-surface);
+}
+
 .signTransaction {
   display: flex;
   flex-direction: column;
-  background-color: var(--be-bg-1);
-  margin: 0 auto;
-
-  overflow: scroll;
-  width: 100%;
-  height: 100%;
   position: relative;
-  padding: 20px;
-  border-radius: 10px;
+  width: 100%;
+  max-width: 600px;
+  height: 100%;
+  margin: 0 auto;
+  padding: 24px 24px 0;
 }
 
 .signTransaction > * {
   flex-shrink: 0;
 }
 
-.signTransaction .header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 1.5rem;
-  margin-bottom: 20px;
-  flex-shrink: 0;
-}
-
 .signTxTitle {
-  font-size: 1.5rem;
-  font-weight: bold;
+  overflow: visible;
+  margin-bottom: 18px;
+  font: var(--mo-text-h1);
+  letter-spacing: var(--mo-tracking-h1);
+  color: var(--mo-ink-900);
 }
 
 .signTransaction .signTxContent {
-  margin-bottom: 20px;
   display: flex;
   flex-direction: column;
-  flex-grow: 1;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
 
-  @media screen and (min-width: 901px) {
-    height: 80%;
-  }
+.signTransaction .signTxContent > * {
+  flex-shrink: 0;
 }
 
 .signTransaction .mockSelector {
@@ -72,81 +69,36 @@
   background-color: var(--be-bg-3);
 }
 
-.signTransaction .transactionPreviewWrapper {
-  height: 100%;
-  overflow: scroll;
-  width: 100%;
-}
-
-.signTransaction .transactionRawWrapper {
-  background-color: var(--be-bg-2);
-  padding: 12px;
-  border: 1px solid var(--be-line-soft);
-  border-radius: 6px;
-  font-size: 0.875rem;
-  color: var(--be-text-1);
-  word-break: break-all;
-  unicode-bidi: embed;
-  font-family: monospace;
-  white-space: pre;
-  height: 100%;
-  overflow: scroll;
-  width: 100%;
-}
-
 .signTransaction .footer {
-  width: 100%;
-  display: flex;
-  justify-content: center;
-  gap: 12px;
-  bottom: 0;
-  flex-shrink: 0;
-}
-
-.modal {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  background-color: rgba(0, 0, 0, 0.5);
-  display: flex;
-  justify-content: center;
-  align-items: center;
-}
-
-.modalTitle {
-  width: 100%;
-}
-
-.modalContent {
-  width: 340px;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 40px;
-  background-color: var(--be-bg-1);
-  border-radius: 8px;
-  text-align: center;
+  gap: 10px;
+  padding: 16px 0 30px;
+}
+
+.sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.error {
+  min-height: 18px;
+  font: var(--mo-text-field-error);
+  color: var(--mo-danger);
 }
 
 .modalButtons {
   display: flex;
-  flex-direction: column;
-  align-items: center;
+  gap: 9px;
   width: 100%;
-  gap: 5px;
 }
 
 .buttonSignTransaction {
   width: 100%;
 }
 
-.result-title {
-  word-break: break-all;
-}
-
 .passkeyHint {
-  font-size: var(--font-size-sm);
-  color: var(--be-text-2);
+  font: var(--mo-text-row-caption);
+  color: var(--mo-ink-500);
 }

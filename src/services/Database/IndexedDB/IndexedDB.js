@@ -81,22 +81,6 @@ const loadAccounts = async (onError, DB = IDB) => {
   }
 }
 
-const saveAccounts = async (accounts, onError, DB = IDB) => {
-  try {
-    const db = await openDatabase(DB)
-    const oldAccounts = await loadAccounts()
-
-    for (const account of accounts) {
-      await update(oldAccounts, account)
-    }
-
-    db.close()
-  } catch (error) {
-    onError && onError(error)
-    console.error(error)
-  }
-}
-
 const clearDatabase = async (onError, DB = IDB) => {
   try {
     const db = await openDatabase(DB)
@@ -189,28 +173,6 @@ const deleteAccount = async (accountId, onError, DB = IDB) => {
     // dApp-grant revocation (logout) on a real failure and must be able to
     // tell the difference.
     throw error
-  }
-}
-
-const saveDbToJSON = async (onError, DB = IDB) => {
-  try {
-    const db = await openDatabase(DB)
-    const transaction = db.transaction([ACCOUNTSSTORENAME], 'readwrite')
-    const store = transaction.objectStore(ACCOUNTSSTORENAME)
-    const accounts = await getAll(store)
-
-    const json = JSON.stringify(accounts)
-    const blob = new Blob([json], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = 'mojito.json'
-    a.click()
-
-    db.close()
-  } catch (error) {
-    onError && onError(error)
-    console.error(error)
   }
 }
 
@@ -333,13 +295,11 @@ export {
   createTransaction,
   loadAccounts,
   save,
-  saveAccounts,
   clearDatabase,
   get,
   getAll,
   update,
   deleteAccount,
-  saveDbToJSON,
   getAccountJSON,
   restoreAccountFromJSON,
 }

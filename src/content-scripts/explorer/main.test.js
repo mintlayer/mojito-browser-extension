@@ -376,3 +376,146 @@ describe('session revocation relay', () => {
     expect(sendMessageCalls).toHaveLength(11)
   })
 })
+
+describe('wallet network', () => {
+  const PROVIDER_SRC = 'chrome-extension://ext-id/mojito.js'
+  const ADDRESSES = { mainnet: { receiving: ['mtc1qsite'], change: [] } }
+  const sessionOn = (network) => (message, callback) =>
+    callback(
+      message.method === 'getSession'
+        ? { result: { network, address: ADDRESSES } }
+        : { result: null },
+    )
+  const noSession = (_message, callback) => callback({ result: null })
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
+  const provider = () => document.querySelector(`script[src="${PROVIDER_SRC}"]`)
+
+  const walletEvents = () => {
+    const events = []
+    const listener = (event) => {
+      if (event.data?.type === 'MINTLAYER_EVENT') events.push(event.data)
+    }
+    window.addEventListener('message', listener)
+    return {
+      events,
+      stop: () => window.removeEventListener('message', listener),
+    }
+  }
+
+  const removeScripts = () =>
+    document.querySelectorAll('script').forEach((script) => script.remove())
+
+  beforeEach(removeScripts)
+  afterEach(removeScripts)
+
+  it.each(['mainnet', 'testnet'])(
+    'gives a connected site the network its session is on (%s)',
+    async (network) => {
+      const { events, stop } = walletEvents()
+      setup({ sendMessageImpl: sessionOn(network) })
+      await settle()
+      stop()
+
+      expect(sendMessageCalls[0]).toEqual({
+        method: 'getSession',
+        origin: window.location.origin,
+      })
+      expect(provider().dataset.network).toBe(network)
+      expect(events).toStrictEqual([
+        { type: 'MINTLAYER_EVENT', event: 'accountsChanged', data: ADDRESSES },
+      ])
+    },
+  )
+
+  it.each([
+    ['a site that is not connected', noSession],
+    ['a wallet that gives no answer', (_message, callback) => callback()],
+  ])('tells %s nothing of the wallet', async (_case, sendMessageImpl) => {
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {})
+    const { events, stop } = walletEvents()
+    setup({ sendMessageImpl })
+    await settle()
+    stop()
+
+    expect(provider()).not.toBeNull()
+    expect(provider().dataset.network).toBeUndefined()
+    expect(events).toStrictEqual([])
+    expect(error).not.toHaveBeenCalled()
+    error.mockRestore()
+  })
+
+  it('injects the provider without a network it does not know', async () => {
+    setup({ sendMessageImpl: sessionOn('regtest') })
+    await settle()
+
+    expect(provider()).not.toBeNull()
+    expect(provider().dataset.network).toBeUndefined()
+  })
+
+  it('still injects the provider when the wallet cannot be reached', async () => {
+    setup({
+      sendMessageImpl: (_message, callback) => {
+        global.chrome.runtime.lastError = { message: 'No receiver' }
+        callback(undefined)
+        global.chrome.runtime.lastError = null
+      },
+    })
+    await settle()
+
+    expect(provider()).not.toBeNull()
+    expect(provider().dataset.network).toBeUndefined()
+  })
+
+  it('still injects the provider when the extension context is gone', async () => {
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {})
+    const failure = new Error('Extension context invalidated.')
+    setup({
+      sendMessageImpl: () => {
+        throw failure
+      },
+    })
+    await settle()
+
+    expect(provider()).not.toBeNull()
+    expect(provider().dataset.network).toBeUndefined()
+    expect(error).toHaveBeenCalledWith(
+      '[Mojito] Extension context unavailable:',
+      failure.message,
+    )
+    error.mockRestore()
+  })
+
+  it('injects the provider before the page has a head, and tidies it once loaded', async () => {
+    const head = document.head
+    head.remove()
+    setup({ sendMessageImpl: noSession })
+    await settle()
+
+    const script = provider()
+    expect(script.parentNode).toBe(document.documentElement)
+    script.onload()
+    expect(provider()).toBeNull()
+    document.documentElement.insertBefore(head, document.body)
+  })
+
+  it('says so when the provider cannot be injected', async () => {
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {})
+    const failure = new Error('Extension context invalidated.')
+    setup({
+      sendMessageImpl: (message, callback) => {
+        global.chrome.runtime.getURL = () => {
+          throw failure
+        }
+        noSession(message, callback)
+      },
+    })
+    await settle()
+
+    expect(provider()).toBeNull()
+    expect(error).toHaveBeenCalledWith(
+      '[Mojito] Failed to inject SDK:',
+      failure,
+    )
+    error.mockRestore()
+  })
+})

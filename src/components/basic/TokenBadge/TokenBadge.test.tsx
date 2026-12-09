@@ -99,3 +99,30 @@ test('sizes the mark alone or under a label', () => {
   expect(under).toHaveAttribute('height', '12')
   expect(screen.getByText('ML')).toBeInTheDocument()
 })
+
+test('washes the Mintlayer colour into its lighter shade on request', () => {
+  const { rerender } = render(
+    <TokenBadge
+      {...badgeOfAsset({ symbol: 'ML', type: 'coin' })}
+      gradient
+    />,
+  )
+  expect(screen.getByTestId('token-badge').style.background).toBe(
+    'linear-gradient(135deg, var(--mo-chain-ml), var(--mo-chain-ml-light))',
+  )
+
+  rerender(<TokenBadge {...badgeOfAsset({ symbol: 'ML', type: 'coin' })} />)
+  expect(screen.getByTestId('token-badge').style.background).toBe(
+    'var(--mo-chain-ml)',
+  )
+
+  rerender(
+    <TokenBadge
+      {...badgeOfAsset({ symbol: 'BTC', type: 'coin' })}
+      gradient
+    />,
+  )
+  expect(screen.getByTestId('token-badge').style.background).toBe(
+    'var(--mo-chain-btc)',
+  )
+})

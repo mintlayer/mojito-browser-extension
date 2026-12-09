@@ -9,15 +9,22 @@ interface TokenBadgeSpec {
 }
 
 interface TokenBadgeProps extends TokenBadgeSpec {
-  size?: 'row' | 'hero'
+  size?: 'chip' | 'row' | 'hero'
+  gradient?: boolean
 }
 
 const SIZES = {
+  chip: { box: 30, mark: 13, under: 7 },
   row: { box: 40, mark: 17, under: 9 },
   hero: { box: 52, mark: 22, under: 12 },
 }
 
 const MARK_ASPECT = 16.192 / 16
+
+const LABELS = { chip: 'labelChip', row: 'label', hero: 'labelHero' }
+
+const ML_COLOR = 'var(--mo-chain-ml)'
+const ML_GRADIENT = `linear-gradient(135deg, ${ML_COLOR}, var(--mo-chain-ml-light))`
 
 // The mobile wallet's badge for a holding: Bitcoin gets its sign, Mintlayer
 // the bare mark, and a token its ticker. Unlike the mobile badge a token
@@ -43,21 +50,24 @@ const badgeOfAsset = ({
   }
 }
 
-const TokenBadge = ({ color, label, mark, size = 'row' }: TokenBadgeProps) => {
+const TokenBadge = ({
+  color,
+  label,
+  mark,
+  size = 'row',
+  gradient = false,
+}: TokenBadgeProps) => {
   const { box, mark: alone, under } = SIZES[size]
   const markHeight = label === null ? alone : under
+  const background = gradient && color === ML_COLOR ? ML_GRADIENT : color
   return (
     <div
       className={styles.circle}
-      style={{ width: box, height: box, background: color }}
+      style={{ width: box, height: box, background }}
       data-testid="token-badge"
       aria-hidden="true"
     >
-      {label !== null && (
-        <span className={size === 'hero' ? styles.labelHero : styles.label}>
-          {label}
-        </span>
-      )}
+      {label !== null && <span className={styles[LABELS[size]]}>{label}</span>}
       {mark && (
         <MarkSvg
           className={styles.mark}

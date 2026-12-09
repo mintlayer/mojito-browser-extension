@@ -6,7 +6,13 @@ const makeUtxo = (sourceId, index, lockType, lockContent, amount) => ({
   outpoint: { source_id: sourceId, index },
   utxo: {
     type: 'LockThenTransfer',
-    lock: { type: lockType, content: lockContent },
+    lock: {
+      type: lockType,
+      content:
+        lockType === 'UntilTime'
+          ? { timestamp: String(lockContent) }
+          : lockContent,
+    },
     value: { amount: { decimal: String(amount) } },
   },
 })

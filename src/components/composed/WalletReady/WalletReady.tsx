@@ -1,8 +1,6 @@
 import { ReactNode } from 'react'
 
-import { Button, Icon, SuccessTile } from '@BasicComponents'
-
-import styles from './WalletReady.module.css'
+import SuccessScreen from '../SuccessScreen/SuccessScreen'
 
 interface WalletReadyProps {
   title: string
@@ -19,32 +17,21 @@ const WalletReady = ({
   actionLabel = 'Open wallet',
   onOpen,
 }: WalletReadyProps) => (
-  <div
-    className={styles.screen}
-    data-testid="wallet-ready"
-  >
-    <div className={styles.body}>
-      <SuccessTile />
-      <h1 className={styles.title}>{title}</h1>
-      <p className={styles.message}>{message}</p>
-      {note && <div className={styles.note}>{note}</div>}
-    </div>
-    <div className={styles.footer}>
-      <Button
-        onClickHandle={onOpen}
-        extraStyleClasses={[styles.open]}
-        dataTestId="wallet-ready-open"
-        autoFocus
-      >
-        {actionLabel}
-        <Icon
-          name="arrow_up_right"
-          size={17}
-          stroke={2.2}
-        />
-      </Button>
-    </div>
-  </div>
+  <SuccessScreen
+    title={title}
+    message={message}
+    note={note}
+    dataTestId="wallet-ready"
+    actions={[
+      {
+        label: actionLabel,
+        onClick: onOpen,
+        dataTestId: 'wallet-ready-open',
+        outward: true,
+        autoFocus: true,
+      },
+    ]}
+  />
 )
 
 export default WalletReady

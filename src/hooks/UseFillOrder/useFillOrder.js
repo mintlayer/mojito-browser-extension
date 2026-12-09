@@ -41,7 +41,7 @@ const useFillOrder = () => {
           ask_token_details,
           give_token_details,
         },
-        ...(utxos.length ? { opts: { withUTXO: utxos } } : {}),
+        opts: { withUTXO: utxos },
       })
 
       return client.signTransaction(transaction)

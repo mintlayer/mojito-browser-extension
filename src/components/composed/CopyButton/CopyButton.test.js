@@ -36,6 +36,20 @@ describe('CopyButton', () => {
     expect(screen.getByTestId('success-icon')).toBeInTheDocument()
   })
 
+  it('says it copied, for those who cannot see the icon', async () => {
+    render(<CopyButton content="test content" />)
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
+
+    fireEvent.click(screen.getByTestId('copy-btn'))
+    await act(async () => {})
+    expect(screen.getByRole('status')).toHaveTextContent('Copied')
+
+    act(() => {
+      jest.advanceTimersByTime(1200)
+    })
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
+  })
+
   it('resets copied state after timeout', async () => {
     render(<CopyButton content="test content" />)
     fireEvent.click(screen.getByTestId('copy-btn'))

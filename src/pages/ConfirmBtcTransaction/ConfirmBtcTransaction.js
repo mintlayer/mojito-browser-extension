@@ -1,16 +1,33 @@
 import { useLocation, useNavigate } from 'react-router'
 import { useState, useContext, useEffect } from 'react'
-import { Button, Error as ErrorBanner, PageWrapper } from '@BasicComponents'
-import { PopUp, TextField, Loading } from '@ComposedComponents'
+import Decimal from 'decimal.js'
+import {
+  Button,
+  Input,
+  PageWrapper,
+  TextLink,
+  TokenBadge,
+} from '@BasicComponents'
+import {
+  BeSheet,
+  DetailCard,
+  SecurityNote,
+  SentScreen,
+  StepScreen,
+} from '@ComposedComponents'
 import { AccountContext, BitcoinContext, SettingsContext } from '@Contexts'
 import { BTCTransaction } from '@Cryptos'
 import { Account } from '@Entities'
-import { BTC as BTCHelper } from '@Helpers'
+import { BTC as BTCHelper, Portfolio, Send } from '@Helpers'
 import { Electrum } from '@APIs'
 import { AppInfo } from '@Constants'
-import { VerticalGroup, CenteredLayout } from '@LayoutComponents'
+import { badgeOfAsset } from '../../components/basic/TokenBadge/TokenBadge'
 
 import styles from './ConfirmBtcTransaction.module.css'
+
+const WARNING =
+  'Transactions cannot be reversed. Check the address once more before you send.'
+const keepOpen = () => {}
 
 const ConfirmBtcTransactionPage = () => {
   const { state } = useLocation()
@@ -21,9 +38,6 @@ const ConfirmBtcTransactionPage = () => {
   const [sendingTransaction, setSendingTransaction] = useState(false)
   const [transactionTxid, setTransactionTxid] = useState(null)
   const [txErrorMessage, setTxErrorMessage] = useState(null)
-  const loadingExtraClasses = ['loading-big']
-
-  const extraButtonStyles = [styles.buttonSignTransaction]
 
   const { accountID, addresses } = useContext(AccountContext)
   const [hasPasskey, setHasPasskey] = useState(false)
@@ -44,7 +58,6 @@ const ConfirmBtcTransactionPage = () => {
 
   const {
     address,
-    amountInCrypto,
     amountInFiat,
     fee,
     totalFeeFiat,
@@ -216,120 +229,156 @@ const ConfirmBtcTransactionPage = () => {
     return null
   }
 
+  const amountText = Portfolio.formatExactDigits(
+    state.transactionAmount,
+    AppInfo.BTC_DECIMALS,
+  )
+  const totalText = `${Portfolio.formatExactDigits(
+    new Decimal(state.transactionAmount || 0)
+      .plus(new Decimal(Number(totalFeeCrypto) || 0))
+      .toNumber(),
+    AppInfo.BTC_DECIMALS,
+  )} ${ticker}`
+  const fiatOf = (value) =>
+    !isTestnet && Number(value) > 0 ? `≈ $${value}` : undefined
+  const feeFiatText = fiatOf(feeFiat)
+
+  if (transactionTxid) {
+    return (
+      <PageWrapper className={styles.pageWrapper}>
+        <SentScreen
+          txid={transactionTxid}
+          amount={amountText}
+          symbol={ticker}
+          address={address}
+          onBack={goBackToWallet}
+          onView={() => navigate(`/transaction/Bitcoin/${transactionTxid}`)}
+        />
+      </PageWrapper>
+    )
+  }
+
   return (
-    <PageWrapper>
-      <div className={styles.signTransaction}>
-        <div className={styles.header}>
-          <h1 className={styles.signTxTitle}>Confirm Transaction</h1>
+    <PageWrapper className={styles.pageWrapper}>
+      <StepScreen
+        total={Send.SEND_STEPS}
+        current={Send.SEND_STEPS}
+        title="Review"
+        actionLabel="Confirm & send"
+        onSubmit={handleApprove}
+        actionTestId="review-confirm"
+        dataTestId="btc-review"
+        afterAction={
+          <TextLink
+            label="Cancel"
+            onClick={handleDecline}
+            dataTestId="review-decline"
+          />
+        }
+      >
+        <div className={styles.summary}>
+          <TokenBadge
+            {...badgeOfAsset({ symbol: ticker, type: 'coin' })}
+            size="hero"
+          />
+          <p className={styles.amount}>
+            {amountText}
+            <span className={styles.unit}> {ticker}</span>
+          </p>
+          {fiatOf(amountFiat) && (
+            <p className={styles.fiat}>{fiatOf(amountFiat)}</p>
+          )}
         </div>
 
-        <div className={styles.signTxContent}>
-          <div className={styles.transactionPreviewWrapper}>
-            <div className={styles.transactionDetails}>
-              <div className={styles.signTxSection}>
-                <h4>Recipient address</h4>
-                <p>{address}</p>
-              </div>
+        <DetailCard
+          rows={[
+            { label: 'To', value: address, mono: true },
+            {
+              label: 'Network',
+              value: isTestnet ? 'Bitcoin Testnet' : 'Bitcoin',
+            },
+          ]}
+        />
 
-              <div className={styles.signTxSection}>
-                <h4>Amount</h4>
-                <p>{amountInCrypto} BTC</p>
-                <p>{amountFiat} USD</p>
-              </div>
+        <div className={styles.totals}>
+          <DetailCard
+            dataTestId="review-totals"
+            rows={[
+              {
+                label: 'Amount',
+                value: `${amountText} ${ticker}`,
+                caption: fiatOf(amountFiat),
+              },
+              {
+                label: 'Network fee',
+                value: `${totalFeeCrypto} ${ticker}`,
+                caption: feeFiatText
+                  ? `${fee} sat/vB · ${feeFiatText}`
+                  : `${fee} sat/vB`,
+              },
+              { label: 'Total', value: totalText, emphasis: true },
+            ]}
+          />
+        </div>
 
-              <div className={styles.signTxSection}>
-                <h4>Network fee</h4>
-                <p>
-                  {totalFeeCrypto} {ticker}
-                </p>
-                <p>
-                  {feeFiat} USD
-                  {walletType?.name !== 'Mintlayer' && ` · ${fee} sat/B`}
-                </p>
-              </div>
-            </div>
+        {isLowReward && (
+          <p className={styles.poolWarning}>
+            Please note: The pool you are using has a high cost per block and/or
+            margin ratio. This may result in lower rewards.
+          </p>
+        )}
 
-            {isLowReward && (
-              <p className={styles.poolWarning}>
-                Please note: The pool you are using has a high cost per block
-                and/or margin ratio. This may result in lower rewards.
-              </p>
-            )}
+        <div className={styles.note}>
+          <SecurityNote text={WARNING} />
+        </div>
+      </StepScreen>
+
+      <BeSheet
+        open={isModalOpen}
+        onClose={sendingTransaction ? keepOpen : handleModalDecline}
+        title="Confirm with your password"
+      >
+        <div
+          className={styles.sheet}
+          data-testid="btc-password-sheet"
+        >
+          <Input
+            password
+            value={password}
+            onChangeHandle={(event) =>
+              passwordChangeHandler(event.target.value)
+            }
+            placeholder="Enter your password"
+            validity={txErrorMessage ? 'invalid' : null}
+            focus
+          />
+          <p
+            className={styles.error}
+            role={txErrorMessage ? 'alert' : undefined}
+            data-testid="review-error"
+          >
+            {txErrorMessage}
+          </p>
+          <div className={styles.sheetActions}>
+            <Button
+              alternate
+              onClickHandle={handleModalDecline}
+              disabled={sendingTransaction}
+              extraStyleClasses={[styles.secondary]}
+            >
+              Cancel
+            </Button>
+            <Button
+              onClickHandle={handleModalSubmit}
+              disabled={sendingTransaction}
+              extraStyleClasses={[styles.secondary]}
+              dataTestId="review-send"
+            >
+              {sendingTransaction ? 'Sending…' : 'Send'}
+            </Button>
           </div>
         </div>
-
-        <div className={styles.footer}>
-          <Button
-            onClickHandle={handleDecline}
-            extraStyleClasses={extraButtonStyles}
-            alternate
-          >
-            Decline
-          </Button>
-          <Button
-            onClickHandle={handleApprove}
-            extraStyleClasses={extraButtonStyles}
-          >
-            Confirm
-          </Button>
-        </div>
-
-        {isModalOpen && (
-          <PopUp setOpen={setIsModalOpen}>
-            {sendingTransaction && (
-              <VerticalGroup bigGap>
-                <h2 className="loading-text">
-                  Your transaction broadcasting to network.
-                </h2>
-                <CenteredLayout>
-                  <Loading extraStyleClasses={loadingExtraClasses} />
-                </CenteredLayout>
-              </VerticalGroup>
-            )}
-
-            {!sendingTransaction && transactionTxid && (
-              <VerticalGroup bigGap>
-                <h2>Your transaction was sent.</h2>
-                <h3>Txid: {transactionTxid}</h3>
-                <CenteredLayout>
-                  <Button onClickHandle={goBackToWallet}>Back to wallet</Button>
-                </CenteredLayout>
-              </VerticalGroup>
-            )}
-
-            {!sendingTransaction && !transactionTxid && (
-              <div className={styles.modalContent}>
-                <div className={styles.modalTitle}>
-                  <TextField
-                    label="Enter your password"
-                    password
-                    value={password}
-                    onChangeHandle={passwordChangeHandler}
-                    placeHolder="Enter your password"
-                    autoFocus
-                  />
-                  {txErrorMessage && <ErrorBanner error={txErrorMessage} />}
-                </div>
-                <div className={styles.modalButtons}>
-                  <Button
-                    onClickHandle={handleModalDecline}
-                    extraStyleClasses={extraButtonStyles}
-                    alternate
-                  >
-                    Decline
-                  </Button>
-                  <Button
-                    onClickHandle={handleModalSubmit}
-                    extraStyleClasses={extraButtonStyles}
-                  >
-                    Submit
-                  </Button>
-                </div>
-              </div>
-            )}
-          </PopUp>
-        )}
-      </div>
+      </BeSheet>
     </PageWrapper>
   )
 }

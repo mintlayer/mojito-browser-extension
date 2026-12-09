@@ -12,7 +12,6 @@ const BitcoinContext = createContext()
 const BitcoinProvider = ({ value: propValue, children }) => {
   const { addresses, accountID } = useContext(AccountContext)
   const { networkType } = useContext(SettingsContext)
-  const [addressesInfo, setAddressesInfo] = useState([])
   const [formatedAddresses, setFormatedAddresses] = useState([])
   const [unusedAddresses, setUnusedAddresses] = useState([])
 
@@ -160,7 +159,6 @@ const BitcoinProvider = ({ value: propValue, children }) => {
         }
         setUnusedAddresses(unusedAddress)
 
-        setAddressesInfo(allAddressesInfo)
         const formattedAddresses = []
 
         allAddressesInfo.forEach((addressInfo) => {
@@ -210,7 +208,6 @@ const BitcoinProvider = ({ value: propValue, children }) => {
         setFetchingBalances(false)
       } catch (error) {
         console.error('Error fetching address info:', error)
-        setAddressesInfo([])
         setFormatedAddresses([])
         setFetchingBalances(false)
       }
@@ -303,7 +300,7 @@ const BitcoinProvider = ({ value: propValue, children }) => {
     const data = setInterval(getData, AppInfo.REFRESH_INTERVAL)
 
     return () => clearInterval(data)
-  }, [])
+  }, [networkType])
 
   useEffect(() => {
     if (networkType !== currentNetworkType) {
@@ -320,7 +317,6 @@ const BitcoinProvider = ({ value: propValue, children }) => {
     btcTransactions,
     btcUtxos,
     currentBlockHeight,
-    addressesInfo,
     fetchingBalances,
     fetchingTransactions,
     fetchingUtxos,

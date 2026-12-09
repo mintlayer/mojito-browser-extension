@@ -151,12 +151,14 @@ describe('extension manifest (bridge integration contract)', () => {
       )
     })
 
-    it('narrowly matches the explorer/localhost hosts', () => {
-      const script = firefox.content_scripts[0]
-      // Firefox has no broad sweep: matches stay on first-party origins
-      for (const match of script.matches) {
-        expect(match).toMatch(/mintlayer\.org|localhost/)
-      }
+    it('gives dApps the provider on the same pages as Chrome', () => {
+      expect(firefox.content_scripts).toEqual(chromium.content_scripts)
+      expect(firefox.web_accessible_resources).toEqual(
+        chromium.web_accessible_resources,
+      )
+      expect(firefox.content_scripts[0].matches).toEqual(
+        expect.arrayContaining(['https://*/*', 'http://localhost/*']),
+      )
     })
 
     it('exposes only mojito.js to pages, not <all_urls>', () => {

@@ -1,0 +1,133 @@
+.card {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 12px 8px 12px 13px;
+  border: 1.5px solid var(--mo-border);
+  border-radius: 18px;
+  background: var(--mo-surface);
+  cursor: pointer;
+  transition:
+    border-color 150ms ease,
+    background 150ms ease;
+}
+
+.card:focus-visible {
+  outline: 2px solid var(--mo-accent);
+  outline-offset: 2px;
+}
+
+.selected {
+  border-color: var(--mo-accent);
+  background: var(--mo-accent-faint);
+}
+
+.radio {
+  position: relative;
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  border: 1.5px solid var(--mo-ink-200);
+  border-radius: 50%;
+}
+
+.selected .radio {
+  border-color: var(--mo-accent);
+}
+
+.selected .radio::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--mo-accent);
+  transform: translate(-50%, -50%);
+}
+
+.tooSmall .radio {
+  border-style: dashed;
+}
+
+.tooSmall .dim {
+  opacity: 0.5;
+}
+
+.main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.rate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
+  font: 500 13px / normal var(--mo-font-body);
+  color: var(--mo-ink-600);
+}
+
+.rate b {
+  font: 800 16.5px / normal var(--mo-font-display);
+  font-variant-numeric: tabular-nums;
+  color: var(--mo-ink-900);
+}
+
+.rate i {
+  font-style: normal;
+  color: var(--mo-ink-400);
+}
+
+.rate span {
+  align-self: center;
+}
+
+.stats {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 8px;
+  font: 400 12px / normal var(--mo-font-body);
+  font-variant-numeric: tabular-nums;
+  color: var(--mo-ink-500);
+}
+
+.stats > span {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.id {
+  font: 400 11px / normal var(--mo-font-mono);
+}
+
+.bad {
+  font-weight: 600;
+  color: var(--mo-danger);
+}
+
+.info {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  margin-top: -6px;
+  border: none;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--mo-ink-400);
+  cursor: pointer;
+}
+
+.info:hover {
+  background: var(--mo-ink-50);
+  color: var(--mo-accent);
+}

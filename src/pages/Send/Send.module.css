@@ -1,0 +1,27 @@
+.pageWrapper {
+  padding: 0;
+  background: var(--mo-surface);
+}
+
+.picker {
+  margin-top: 14px;
+}
+
+.label {
+  display: block;
+  margin: 18px 0 7px 2px;
+  font: var(--mo-text-mono-caption);
+  letter-spacing: var(--mo-tracking-mono-caption);
+  text-transform: var(--mo-case-mono-caption);
+  color: var(--mo-ink-400);
+}
+
+.recentLabel {
+  margin-top: 22px;
+}
+
+.tiers {
+  display: flex;
+  justify-content: center;
+  margin-top: 18px;
+}

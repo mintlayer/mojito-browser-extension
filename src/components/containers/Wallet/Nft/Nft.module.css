@@ -34,7 +34,7 @@
 }
 
 /* Procedural fallback while the image loads or when it is unreachable —
-   same philosophy as TokenIcon: never a broken-image glyph. */
+   never a broken-image glyph. */
 .tileFallback {
   display: flex;
   align-items: center;

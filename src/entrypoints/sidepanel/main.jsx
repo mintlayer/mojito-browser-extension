@@ -19,8 +19,8 @@ import { ConnectionErrorPopup, Header, Sidebar } from '@ComposedComponents'
 import { BrandPanel, ErrorBoundary } from '@BasicComponents'
 import { DeleteAccount } from '@ContainerComponents'
 import { isAbortError } from 'src/utils/Helpers/AbortError/AbortError'
+import { isOutage } from 'src/utils/Helpers/ConnectionCheck/ConnectionCheck'
 import { applyStoredAppearance } from 'src/utils/Helpers/Appearance/Appearance'
-import { Client, MintlayerApiProvider } from '@mintlayer/sdk'
 
 import {
   HomePage,
@@ -28,8 +28,6 @@ import {
   RestoreAccountPage,
   SetAccountPasswordPage,
   CreateRestorePage,
-  SendBtcTransactionPage,
-  SendMlTransactionPage,
   DashboardPage,
   SettingsPage,
   StakePage,
@@ -42,13 +40,18 @@ import {
   NftPage,
   NftSendPage,
   SignChallengePage,
+  RequestSecretHashPage,
   SignInternalTransaction,
   SignExternalTransactionPage,
-  OrderSwapPage,
+  SwapPage,
   SignBitcoinTransactionPage,
   ConfirmBtcTransactionPage,
   AddressPage,
   AssetPage,
+  TransactionPage,
+  SendPage,
+  SendAmountPage,
+  LegacySendRedirect,
   ActivityPage,
   ReceivePage,
 } from '@Pages'
@@ -57,19 +60,19 @@ import {
   AccountContext,
   AccountProvider,
   SettingsProvider,
-  TransactionProvider,
   MintlayerProvider,
   BitcoinProvider,
   ExchangeRatesProvider,
   MintlayerContext,
   SettingsContext,
 } from '@Contexts'
-import { EnvVars } from '@Constants'
 import { ML } from '@Cryptos'
 import { LocalStorageService } from '@Storage'
 import { Browser } from '@Browser'
+import { usePageLeaving, useUnlockRoute } from '@Hooks'
 
 import { useOwnPendingRequestListener } from './useOwnPendingRequestListener'
+import { useMintlayerClient } from './useMintlayerClient'
 
 import '@Assets/styles/fonts.css'
 import '@Assets/styles/constants.css'
@@ -105,6 +108,7 @@ const App = () => {
     addresses,
     isExtended,
     removeAccountPopupOpen,
+    lockedAt,
   } = useContext(AccountContext)
 
   // `unlocked` is a route-change snapshot: an in-page auto-lock clears the
@@ -115,9 +119,15 @@ const App = () => {
   const { setAllDataFetching, InMemoryAccountProvider, setClient } =
     useContext(MintlayerContext)
   const { networkType } = useContext(SettingsContext)
-  const [nextAfterUnlock, setNextAfterUnlock] = useState(null)
+  const [nextAfterUnlock, setNextAfterUnlock] = useUnlockRoute({
+    lockedAt,
+    location,
+    navigate,
+    onLock: () => setAllDataFetching(false),
+  })
 
   const currentMlAddresses = addresses.mlAddresses
+  const leaving = usePageLeaving()
 
   const isConnectionAvailable = async (accountUnlocked) => {
     try {
@@ -134,8 +144,11 @@ const App = () => {
       // check's in-flight getChainTip — supersession, not an outage. The
       // next route change re-runs the check; aborts must never lock the
       // wallet out.
-      if (isAbortError(error)) return
-      if (accountUnlocked) {
+      if (isAbortError(error) || leaving.current) return
+      if (
+        accountUnlocked &&
+        (await isOutage(Mintlayer.getChainTip, () => leaving.current))
+      ) {
         console.error('Connection check failed:', error)
         setErrorPopupOpen(true)
         setAllDataFetching(false)
@@ -145,49 +158,13 @@ const App = () => {
     }
   }
 
-  useEffect(() => {
-    if (currentMlAddresses?.mlReceivingAddresses?.length > 0) {
-      const initClient = async () => {
-        // The SDK's hardcoded fallback API server for mainnet is often
-        // unreachable, which fails the whole init ("Failed to fetch") and
-        // blocks connect approvals. Point it at the same servers the
-        // wallet's own Mintlayer API service uses instead.
-        const mlServers =
-          networkType === 'testnet'
-            ? EnvVars.TESTNET_MINTLAYER_SERVERS
-            : EnvVars.MAINNET_MINTLAYER_SERVERS
-        const clientInstance = await Client.create({
-          network: networkType,
-          apiProvider: new MintlayerApiProvider(
-            mlServers[0],
-            `${mlServers[0]}/batch`,
-          ),
-          accountProvider: new InMemoryAccountProvider(
-            {
-              addressesByChain: {
-                mintlayer: {
-                  receiving: currentMlAddresses.mlReceivingAddresses || [],
-                  change: currentMlAddresses.mlChangeAddresses || [],
-                },
-              },
-            },
-            navigate,
-          ),
-        })
-        await clientInstance.connect()
-        setClient(clientInstance)
-      }
-      initClient().catch((error) => {
-        console.error('Failed to initialize Mintlayer Connect SDK:', error)
-      })
-    }
-  }, [
-    currentMlAddresses,
-    navigate,
-    setClient,
-    InMemoryAccountProvider,
+  useMintlayerClient({
+    mlAddresses: currentMlAddresses,
     networkType,
-  ])
+    navigate,
+    AccountProvider: InMemoryAccountProvider,
+    setClient,
+  })
 
   useEffect(() => {
     const asyncInit = async () => {
@@ -242,8 +219,10 @@ const App = () => {
     // here — either way the panel owns it, no popup window is needed).
     // The surface's own window id rides along so the background can
     // arbitrate when both a panel and a popup are showing the request.
-    const ackDisplayed = (winId) =>
+    const ackDisplayed = (winId) => {
+      if (!isExtended) Browser.holdApprovalPanel(winId)
       Browser.notifyApprovalDisplayed(requestId, winId)
+    }
     if (windows?.getCurrent) {
       windows.getCurrent((win) => ackDisplayed(win?.id ?? null))
     } else {
@@ -311,6 +290,18 @@ const App = () => {
       navigate('/wallet/Mintlayer/sign-challenge', {
         state: { action: 'signChallenge', request: pendingRequest },
       })
+    }
+
+    if (action === 'requestSecretHash') {
+      const target = {
+        route: '/wallet/Mintlayer/request-secret',
+        state: { action, request: pendingRequest },
+      }
+      if (!accountUnlocked) {
+        setNextAfterUnlock(target)
+        return
+      }
+      navigate(target.route, { state: target.state })
     }
 
     if (action === 'createDelegate') {
@@ -457,6 +448,10 @@ const App = () => {
                 element={<SignChallengePage />}
               />
               <Route
+                path="/wallet/:coinType/request-secret"
+                element={<RequestSecretHashPage />}
+              />
+              <Route
                 path="/wallet/:coinType"
                 element={
                   <Navigate
@@ -467,7 +462,7 @@ const App = () => {
               />
               <Route
                 path="/wallet/:coinType/send-btc-transaction"
-                element={<SendBtcTransactionPage />}
+                element={<LegacySendRedirect />}
               />
               <Route
                 path="/wallet/:coinType/send-btc-transaction/confirm"
@@ -475,7 +470,7 @@ const App = () => {
               />
               <Route
                 path="/wallet/:coinType/send-ml-transaction"
-                element={<SendMlTransactionPage />}
+                element={<LegacySendRedirect />}
               />
               <Route
                 path="/wallet/:coinType/staking"
@@ -520,7 +515,7 @@ const App = () => {
               />
               <Route
                 path="/wallet/:coinType/order-swap"
-                element={<OrderSwapPage />}
+                element={<SwapPage />}
               />
               <Route
                 path="/"
@@ -537,6 +532,18 @@ const App = () => {
               <Route
                 path="/activity"
                 element={<ActivityPage />}
+              />
+              <Route
+                path="/transaction/:chain/:txid"
+                element={<TransactionPage />}
+              />
+              <Route
+                path="/send"
+                element={<SendPage />}
+              />
+              <Route
+                path="/send/amount"
+                element={<SendAmountPage />}
               />
               <Route
                 path="/receive"
@@ -568,11 +575,9 @@ root.render(
         <MintlayerProvider>
           <BitcoinProvider>
             <ExchangeRatesProvider>
-              <TransactionProvider>
-                <MemoryRouter>
-                  <App />
-                </MemoryRouter>
-              </TransactionProvider>
+              <MemoryRouter>
+                <App />
+              </MemoryRouter>
             </ExchangeRatesProvider>
           </BitcoinProvider>
         </MintlayerProvider>

@@ -1,0 +1,10 @@
+.avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: var(--mo-accent-soft);
+  font-family: var(--mo-font-display);
+  font-weight: 700;
+  color: var(--mo-accent);
+}

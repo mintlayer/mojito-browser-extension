@@ -1,21 +1,9 @@
-import { useState } from 'react'
-
 import { Switch } from '@BasicComponents'
 import { SettingsRow } from '@ComposedComponents'
-import { LocalStorageService } from '@Storage'
-import { AppInfo } from '@Constants'
-
-const { HIDE_BALANCES_KEY } = AppInfo
+import { useHiddenBalances } from '@Hooks'
 
 const SettingsHideBalances = () => {
-  const [hidden, setHidden] = useState<boolean>(
-    () => !!LocalStorageService.getItem(HIDE_BALANCES_KEY),
-  )
-
-  const change = (next: boolean) => {
-    LocalStorageService.setItem(HIDE_BALANCES_KEY, next)
-    setHidden(next)
-  }
+  const { hidden, setHidden } = useHiddenBalances()
 
   return (
     <SettingsRow
@@ -26,7 +14,7 @@ const SettingsHideBalances = () => {
         <Switch
           label="Hide balances"
           checked={hidden}
-          onChange={change}
+          onChange={setHidden}
         />
       }
     />

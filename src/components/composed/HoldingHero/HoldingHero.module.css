@@ -1,0 +1,34 @@
+.hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 0 20px;
+  text-align: center;
+}
+
+.balance {
+  max-width: 100%;
+  font: var(--mo-text-amount-compact);
+  letter-spacing: var(--mo-tracking-amount-compact);
+  font-variant-numeric: tabular-nums;
+  color: var(--mo-ink-900);
+  overflow-wrap: anywhere;
+}
+
+.symbol {
+  font: inherit;
+  letter-spacing: inherit;
+  color: var(--mo-ink-400);
+}
+
+.worth {
+  font: var(--mo-text-amount-fiat);
+  font-variant-numeric: var(--mo-numeric-amount-fiat);
+  color: var(--mo-ink-500);
+}
+
+.chip {
+  display: flex;
+  margin-top: 4px;
+}

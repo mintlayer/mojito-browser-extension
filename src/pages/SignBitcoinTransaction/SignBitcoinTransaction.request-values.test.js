@@ -148,7 +148,6 @@ jest.mock('@Contexts', () => {
       unusedAddresses: {},
     }),
     MintlayerContext: makeCtx({}),
-    TransactionContext: makeCtx({}),
     ExchangeRatesContext: makeCtx({}),
   }
 })

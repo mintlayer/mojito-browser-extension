@@ -116,6 +116,8 @@ const Input = ({
           type="button"
           className={styles.eyeButton}
           onClick={togglePasswordVisibility}
+          aria-label="Show password"
+          aria-pressed={showPassword}
           data-testid="toggle-password"
         >
           <Icon

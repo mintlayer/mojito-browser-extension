@@ -37,3 +37,13 @@
   color: var(--mo-danger);
   background: var(--mo-danger-soft);
 }
+
+.accent {
+  color: var(--mo-pill-fg);
+  background: var(--mo-accent-soft);
+}
+
+.warn {
+  color: var(--mo-warn-fg);
+  background: var(--mo-warn-bg);
+}

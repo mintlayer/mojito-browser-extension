@@ -1,7 +1,9 @@
 .title {
+  flex-shrink: 0;
+  overflow: visible;
+  margin: 0 0 12px;
   font: var(--mo-text-sheet-title);
   letter-spacing: var(--mo-tracking-sheet-title);
-  margin-bottom: 12px;
   color: var(--mo-ink-900);
 }
 

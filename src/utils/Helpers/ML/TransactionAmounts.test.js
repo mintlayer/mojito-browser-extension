@@ -5,6 +5,11 @@ import {
   TOKEN_DECIMALS_LIMIT,
   atomsToDecimalString,
   buildTokenDecimalsIndex,
+  ownTokensData,
+  tokenIdsOf,
+  tokensDataOf,
+  unknownTokenIds,
+  withTokensData,
   computeCoinFeeAtoms,
   decimalMatchesAtoms,
   deriveApprovalFee,
@@ -113,6 +118,95 @@ describe('decimalMatchesAtoms', () => {
     for (const bad of [-1, NaN, 19, 1e11]) {
       expect(() => decimalMatchesAtoms('1', 1n, bad)).toThrow(RangeError)
     }
+  })
+})
+
+describe('token ids and the decimals behind them', () => {
+  const transaction = {
+    inputs: [
+      { utxo: { value: { type: 'TokenV1', token_id: 'tkn-in' } } },
+      { input: { command: 'MintTokens', token_id: 'tkn-mint' } },
+    ],
+    outputs: [
+      { value: { type: 'TokenV1', token_id: 'tkn-out' } },
+      { value: { type: 'TokenV1', token_id: 'tkn-in' } },
+      { value: { type: 'Coin', token_id: '' } },
+      { type: 'CreateOrder', ask_currency: { token_id: 7 } },
+    ],
+  }
+
+  it('finds every token a transaction names, once', () => {
+    expect(tokenIdsOf(transaction)).toStrictEqual([
+      'tkn-in',
+      'tkn-mint',
+      'tkn-out',
+    ])
+    expect(tokenIdsOf(null)).toStrictEqual([])
+  })
+
+  it('stops looking past any depth a transaction could have', () => {
+    let deep = { token_id: 'too-deep' }
+    for (let level = 0; level < 9; level += 1) deep = { next: deep }
+    expect(tokenIdsOf(deep)).toStrictEqual([])
+    expect(tokenIdsOf(deep.next)).toStrictEqual(['too-deep'])
+  })
+
+  it('names the tokens whose decimals it does not know yet', () => {
+    expect(
+      unknownTokenIds(transaction, [
+        { token_id: 'tkn-in', number_of_decimals: 2 },
+        { token_id: 'tkn-mint', number_of_decimals: 99 },
+      ]),
+    ).toStrictEqual(['tkn-mint', 'tkn-out'])
+  })
+
+  it('adds only tokens it has not got, keeping the list it had otherwise', () => {
+    const known = [{ token_id: 'a', number_of_decimals: 2 }]
+    expect(withTokensData(known, [{ token_id: 'a' }])).toBe(known)
+    expect(
+      withTokensData(known, [
+        { token_id: 'a', number_of_decimals: 5 },
+        { token_id: 'b', number_of_decimals: 8 },
+      ]),
+    ).toStrictEqual([
+      { token_id: 'a', number_of_decimals: 2 },
+      { token_id: 'b', number_of_decimals: 8 },
+    ])
+  })
+
+  it('reads the wallet’s own tokens', () => {
+    expect(
+      ownTokensData({
+        a: {
+          balance: 1,
+          token_info: {
+            token_id: 'a',
+            token_ticker: { string: 'AAA' },
+            number_of_decimals: 2,
+          },
+        },
+        b: { balance: 2, token_info: { token_id: 'b', number_of_decimals: 0 } },
+      }),
+    ).toStrictEqual([
+      { token_id: 'a', symbol: 'AAA', number_of_decimals: 2 },
+      { token_id: 'b', symbol: '', number_of_decimals: 0 },
+    ])
+    expect(ownTokensData(undefined)).toStrictEqual([])
+  })
+
+  it('reads the tokens the node told it about, leaving out what it could not', () => {
+    expect(
+      tokensDataOf({
+        a: { token_ticker: { string: 'AAA' }, number_of_decimals: 2 },
+        b: {},
+        c: { number_of_decimals: 0 },
+        d: null,
+      }),
+    ).toStrictEqual([
+      { token_id: 'a', symbol: 'AAA', number_of_decimals: 2 },
+      { token_id: 'c', symbol: '', number_of_decimals: 0 },
+    ])
+    expect(tokensDataOf(undefined)).toStrictEqual([])
   })
 })
 
@@ -1379,6 +1473,26 @@ describe('reconcileApprovalAmounts', () => {
     expect(blocked).toBe(false)
     expect(destinationRows).toEqual([pair('attacker', [])])
     expect(extraAmountRows).toEqual([])
+  })
+
+  it('names who receives an NFT the transaction issues', () => {
+    const { destinationRows, blocked } = reconcileApprovalAmounts(
+      {
+        inputs: [],
+        outputs: [
+          {
+            type: 'IssueNft',
+            token_id: 'tmltk1nft',
+            destination: 'attacker',
+            data: { name: { hex: '41', string: 'A' } },
+          },
+        ],
+      },
+      { tokenDecimalsById: new Map(), ownAddresses },
+    )
+
+    expect(blocked).toBe(false)
+    expect(destinationRows).toEqual([pair('attacker', [])])
   })
 
   it('labels receiving-address destinations as this wallet’s, no other', () => {

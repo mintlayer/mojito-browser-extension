@@ -12,8 +12,7 @@ afterAll(() => {
   errorSpy.mockRestore()
 })
 
-const mockNotifyWalletLocked = jest.fn()
-const mockStampWalletLock = jest.fn()
+const mockNotifyAccountDeleted = jest.fn()
 const mockGetItem = jest.fn()
 const mockSetItem = jest.fn()
 const mockRemoveItem = jest.fn()
@@ -24,8 +23,7 @@ const mockGetAll = jest.fn()
 
 jest.mock('@Browser', () => ({
   ...jest.requireActual('@Browser'),
-  notifyWalletLocked: (...args) => mockNotifyWalletLocked(...args),
-  stampWalletLock: (...args) => mockStampWalletLock(...args),
+  notifyAccountDeleted: (...args) => mockNotifyAccountDeleted(...args),
 }))
 
 jest.mock('@Storage', () => ({
@@ -276,19 +274,12 @@ describe('DeleteAccount', () => {
 })
 
 /**
- * Regression test for grant revocation on wallet deletion. Deleting the
- * wallet must revoke its dApp connection grants —
- * via logout (AccountProvider.logout), which clears the unlockedAccount
- * registry, stamps the lock mirror to chrome.storage.local ('walletLockAt',
- * the durable witness the worker sweeps when a message is lost) and only
- * then sends the walletLocked notify the background answers by revoking
- * every grant. These tests render the REAL AccountProvider so the whole
- * chain is exercised; the background's own leg (walletLocked → grants gone)
- * is pinned in src/background/main.test.js. A FAILED delete (IndexedDB
- * rejects) must keep the session and grants — revocation is tied to the
- * COMPLETED delete only.
+ * Deleting a wallet revokes the dApp grants it approved: the background is
+ * told the deleted wallet's id the moment its data is gone, and the session
+ * is locked. A FAILED delete revokes nothing. The background's own leg
+ * (accountDeleted → grants gone) is pinned in src/background/main.test.js.
  */
-describe('DeleteAccount delete → grant revocation (logout notify)', () => {
+describe('DeleteAccount delete → grant revocation', () => {
   // Seeds the deletingAccount state the real provider starts without.
   const SeedDeletingAccount = () => {
     const { setDeletingAccount } = useContext(AccountContext)
@@ -329,38 +320,30 @@ describe('DeleteAccount delete → grant revocation (logout notify)', () => {
     mockGetAll.mockResolvedValue([])
   })
 
-  it('completing the delete flow fires the lock notify: mirror stamped before it, registry cleared', async () => {
+  it('completing the delete flow revokes the deleted wallet’s grants and locks the session', async () => {
     renderDeleteFlow()
     submitDeleteFlow()
 
-    await waitFor(() => expect(mockNotifyWalletLocked).toHaveBeenCalledTimes(1))
-
+    await waitFor(() =>
+      expect(mockNotifyAccountDeleted).toHaveBeenCalledWith('acc-1'),
+    )
     expect(mockDeleteAccount).toHaveBeenCalledWith('acc-1')
     expect(mockRemoveItem).toHaveBeenCalledWith('unlockedAccount')
-    // the mirror lands BEFORE the notify: a lost message still gets the
-    // grants swept on the worker's next boot
-    expect(mockStampWalletLock).toHaveBeenCalledWith(expect.any(Number))
-    expect(mockStampWalletLock.mock.invocationCallOrder[0]).toBeLessThan(
-      mockNotifyWalletLocked.mock.invocationCallOrder[0],
+    expect(mockDeleteAccount.mock.invocationCallOrder[0]).toBeLessThan(
+      mockNotifyAccountDeleted.mock.invocationCallOrder[0],
     )
   })
 
   it('a post-delete failure (accounts verification throws) must not skip the revocation', async () => {
-    // The wallet data is already gone when the follow-up accounts read
-    // fails: logout must have fired BEFORE that failure could swallow it.
     mockLoadAccounts.mockRejectedValueOnce(new Error('IndexedDB unavailable'))
 
     renderDeleteFlow()
     submitDeleteFlow()
 
-    await waitFor(() => expect(mockNotifyWalletLocked).toHaveBeenCalledTimes(1))
-    expect(mockDeleteAccount).toHaveBeenCalledWith('acc-1')
-    expect(mockStampWalletLock).toHaveBeenCalledWith(expect.any(Number))
-    // same mirror-before-notify parity as the happy path: a lost message
-    // still gets the grants swept at the worker's next boot
-    expect(mockStampWalletLock.mock.invocationCallOrder[0]).toBeLessThan(
-      mockNotifyWalletLocked.mock.invocationCallOrder[0],
+    await waitFor(() =>
+      expect(mockNotifyAccountDeleted).toHaveBeenCalledWith('acc-1'),
     )
+    expect(mockNotifyAccountDeleted).toHaveBeenCalledTimes(1)
   })
 
   it('a failed delete (IndexedDB rejects) must not revoke and must surface the failure', async () => {
@@ -369,12 +352,8 @@ describe('DeleteAccount delete → grant revocation (logout notify)', () => {
     renderDeleteFlow()
     submitDeleteFlow()
 
-    // the failure is surfaced instead of leaving the user on the permanent
-    // loading screen, and NO revocation fired: the wallet still exists, the
-    // session stays unlocked, the grants keep answering
     await screen.findByText(/something went wrong while deleting your wallet/i)
-    expect(mockNotifyWalletLocked).not.toHaveBeenCalled()
-    expect(mockStampWalletLock).not.toHaveBeenCalled()
+    expect(mockNotifyAccountDeleted).not.toHaveBeenCalled()
     expect(mockRemoveItem).not.toHaveBeenCalled()
 
     // the form is usable again and a successful retry completes the
@@ -382,7 +361,9 @@ describe('DeleteAccount delete → grant revocation (logout notify)', () => {
     expect(screen.getByTestId('delete-wallet-submit')).toBeEnabled()
     mockDeleteAccount.mockResolvedValueOnce(undefined)
     fireEvent.click(screen.getByTestId('delete-wallet-submit'))
-    await waitFor(() => expect(mockNotifyWalletLocked).toHaveBeenCalledTimes(1))
+    await waitFor(() =>
+      expect(mockNotifyAccountDeleted).toHaveBeenCalledTimes(1),
+    )
   })
 
   it('a wrong password starts no delete and revokes nothing', async () => {
@@ -394,7 +375,6 @@ describe('DeleteAccount delete → grant revocation (logout notify)', () => {
     await screen.findByText('Incorrect password')
     expect(mockCheckPassword).toHaveBeenCalledWith('acc-1', 'password1234')
     expect(mockDeleteAccount).not.toHaveBeenCalled()
-    expect(mockNotifyWalletLocked).not.toHaveBeenCalled()
-    expect(mockStampWalletLock).not.toHaveBeenCalled()
+    expect(mockNotifyAccountDeleted).not.toHaveBeenCalled()
   })
 })

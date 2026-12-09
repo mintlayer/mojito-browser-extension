@@ -135,7 +135,6 @@ jest.mock('@Contexts', () => {
       setAllDataFetching: jest.fn(),
       tokenMap: {},
     }),
-    TransactionContext: makeCtx({}),
     ExchangeRatesContext: makeCtx({}),
   }
 })

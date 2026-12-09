@@ -85,36 +85,3 @@
 }
 
 /* ── Send chain chooser ───────────────────────────────────────────────── */
-.sendChainOptions {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 4px 0 8px;
-}
-
-.sendChainOption {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 12px 14px;
-  border-radius: var(--mo-radius-md);
-  background: var(--mo-ink-50);
-  border: 1px solid var(--mo-border);
-  cursor: pointer;
-  transition: border-color 0.2s ease;
-}
-
-.sendChainOption:hover {
-  border-color: var(--mo-accent);
-}
-
-.sendChainName {
-  font: var(--mo-text-row-title);
-  color: var(--mo-ink-900);
-}
-
-.sendChainHint {
-  font: var(--mo-text-row-caption);
-  color: var(--mo-ink-500);
-}

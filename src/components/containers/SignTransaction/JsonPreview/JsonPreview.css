@@ -9,7 +9,6 @@
   unicode-bidi: embed;
   font-family: monospace;
   white-space: pre;
-  height: 100%;
   overflow: scroll;
   width: 100%;
 }

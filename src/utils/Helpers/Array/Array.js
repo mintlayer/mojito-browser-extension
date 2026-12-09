@@ -1,20 +1,3 @@
-const getNRandomElementsFromArray = (array, n) => {
-  const len = array.length
-
-  if (n > len) {
-    throw new RangeError('More elements requested than available')
-  }
-
-  // Partial Fisher-Yates: samples distinct elements (no replacement).
-  const pool = [...array]
-  for (let i = 0; i < n; i++) {
-    const randomIndex = i + Math.floor(Math.random() * (len - i))
-    ;[pool[i], pool[randomIndex]] = [pool[randomIndex], pool[i]]
-  }
-
-  return pool.slice(0, n)
-}
-
 const removeDuplicates = (arr, getKey = (item) => item) => {
   const seen = new Set()
   return arr.filter((item) => {
@@ -47,7 +30,6 @@ const stringToBytes = (string) => {
 }
 
 export {
-  getNRandomElementsFromArray,
   removeDuplicates,
   uint8ArrayToString,
   stringToUint8Array,

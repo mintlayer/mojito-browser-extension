@@ -1,11 +1,14 @@
 import { useState, useContext } from 'react'
 import { Button, Error } from '@BasicComponents'
-import { TextField, InputList } from '@ComposedComponents'
+import { TextField, SeedInputGrid } from '@ComposedComponents'
 import { VerticalGroup, CenteredLayout } from '@LayoutComponents'
 import { BTC, BTC_ADDRESS_TYPE_ENUM } from '@Cryptos'
 import { AccountContext } from '@Contexts'
 import { Account, AccountHelpers } from '@Entities'
+import { Mnemonic } from '@Helpers'
 import { useNavigate } from 'react-router'
+
+const SEED_LENGTH = 12
 
 const AddWallet = ({
   account,
@@ -16,7 +19,8 @@ const AddWallet = ({
   const navigate = useNavigate()
   const [pass, setPass] = useState(null)
   const { accountID, setWalletInfo } = useContext(AccountContext)
-  const [wordsFields, setWordsFields] = useState([])
+  const [words, setWords] = useState(() => Mnemonic.blankPhrase(SEED_LENGTH))
+  const [invalidWords, setInvalidWords] = useState([])
   const [passValidity, setPassValidity] = useState(false)
   const [passPristinity, setPassPristinity] = useState(true)
   const [passErrorMessage, setPassErrorMessage] = useState('')
@@ -24,8 +28,20 @@ const AddWallet = ({
   const firstStep = account.seed.encryptedMlTestnetPrivateKey ? 3 : 1
   const [step, setStep] = useState(firstStep)
 
-  const getMnemonics = () =>
-    wordsFields.reduce((acc, word) => `${acc} ${word.value}`, '').trim()
+  const getMnemonics = () => words.map(Mnemonic.normaliseWord).join(' ')
+
+  const changeWord = (index, text) => {
+    setInvalidWords([])
+    setMnemonicErrorMessage('')
+    const typed = Mnemonic.splitPhrase(text)
+    setWords(
+      typed.length > 1
+        ? Mnemonic.layOver(words, index, typed)
+        : words.map((word, position) =>
+            position === index ? text.trim() : word,
+          ),
+    )
+  }
 
   const submitButtonTitle = step === 3 ? 'Add Wallet' : 'Next'
 
@@ -106,12 +122,15 @@ const AddWallet = ({
       return
     }
     if (step === 2) {
-      const words = wordsFields.map((field) => field.value)
-      const mnemonic = words.join(' ')
-      const isValid = BTC.validateMnemonic(mnemonic)
-      if (!isValid) {
+      const check = Mnemonic.checkPhrase(
+        words,
+        BTC.getWordList(),
+        BTC.validateMnemonic,
+      )
+      setInvalidWords(check.bad)
+      if (!check.valid) {
         console.error('Invalid mnemonic')
-        setMnemonicErrorMessage('Invalid Seed Phrase, please try again')
+        setMnemonicErrorMessage(check.message)
         return
       }
       setMnemonicErrorMessage('')
@@ -177,11 +196,10 @@ const AddWallet = ({
             >
               Please enter your 12 Seed Phrase
             </p>
-            <InputList
-              fields={wordsFields}
-              setFields={setWordsFields}
-              restoreMode
-              BIP39DefaultWordList={BTC.getWordList()}
+            <SeedInputGrid
+              words={words}
+              invalid={invalidWords}
+              onChangeWord={changeWord}
             />
           </VerticalGroup>
         )}

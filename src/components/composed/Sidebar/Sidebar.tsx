@@ -1,4 +1,4 @@
-import { useContext, useState } from 'react'
+import { useContext } from 'react'
 
 import { Navigation, UpdateButton } from '@ComposedComponents'
 
@@ -7,6 +7,7 @@ import { ReactComponent as CopyIcon } from '@Assets/images/icon-copy.svg'
 import { ReactComponent as SuccessIcon } from '@Assets/images/icon-success.svg'
 
 import { AccountContext } from '@Contexts'
+import { useCopyFeedback } from '@Hooks'
 
 import styles from './Sidebar.module.css'
 
@@ -22,7 +23,7 @@ const AVATAR_GRADIENTS = [
 const Sidebar = () => {
   const { accountName, addresses, isAccountUnlocked, accountID } =
     useContext(AccountContext)
-  const [copied, setCopied] = useState(false)
+  const { copied, copy } = useCopyFeedback(1200)
 
   const unlocked = isAccountUnlocked()
 
@@ -36,14 +37,6 @@ const Sidebar = () => {
   const shortenAddress = (addr: string) => {
     if (!addr) return ''
     return addr.length > 16 ? `${addr.slice(0, 8)}...${addr.slice(-5)}` : addr
-  }
-
-  const handleCopy = () => {
-    if (mlAddress) {
-      navigator.clipboard.writeText(mlAddress)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 1200)
-    }
   }
 
   const avatarGradient = accountID
@@ -76,7 +69,7 @@ const Sidebar = () => {
             </div>
             <button
               className={styles.copyBtn}
-              onClick={handleCopy}
+              onClick={() => copy(mlAddress)}
             >
               {copied ? (
                 <SuccessIcon className={styles.copyIcon} />

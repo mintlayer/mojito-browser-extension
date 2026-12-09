@@ -1,9 +1,10 @@
 import { FormEvent, useContext, useState } from 'react'
 import { useNavigate } from 'react-router'
 
-import { Button, Icon, Input, KV, Sheet } from '@BasicComponents'
-import { SecurityNote } from '@ComposedComponents'
+import { Button, Icon, Input, Sheet } from '@BasicComponents'
+import { DetailCard, SecurityNote } from '@ComposedComponents'
 import { Account } from '@Entities'
+import { notifyAccountDeleted } from '@Browser'
 import { AccountContext, MintlayerContext } from '@Contexts'
 import { Wallet } from '@Helpers'
 
@@ -48,24 +49,19 @@ const DeleteAccount = () => {
     try {
       await Account.deleteAccount(deletingAccount.id)
     } catch (e) {
-      // The wallet still exists: the session stays unlocked and its grants
-      // keep answering, so revocation must NOT fire for a delete that never
-      // happened.
       console.error(e)
       setError(DELETE_FAILED)
       setBusy(false)
       return
     }
-    // SECURITY: logout is what revokes the dApp connection grants (see
-    // AccountProvider.logout). It must fire the moment the wallet data is
-    // gone — BEFORE anything that can fail or that the page teardown can
-    // interrupt — so a completed delete can never leave the grants alive.
-    // The mirror stamp inside logout lands before the notify, so even a
-    // lost message is swept at the worker's next boot.
+    // SECURITY: the dApp grants of the deleted wallet are revoked the moment
+    // its data is gone — BEFORE anything that can fail or that the page
+    // teardown can interrupt.
+    notifyAccountDeleted(deletingAccount.id)
     logout()
     // Cosmetic accounts refresh only, best-effort: its failure must never
     // strand the user on the now-dead password screen or read as a delete
-    // failure — the revocation already fired above.
+    // failure.
     try {
       await verifyAccountsExistence()
     } catch (e) {
@@ -125,7 +121,10 @@ const DeleteAccount = () => {
               and only its recovery phrase reaches them again.
             </p>
             <div className={styles.card}>
-              <KV rows={[['Wallet', name]]} />
+              <DetailCard
+                dataTestId="delete-wallet-details"
+                rows={[{ label: 'Wallet', value: name }]}
+              />
             </div>
             <p className={styles.warning}>
               A wallet whose recovery phrase you do not have cannot be opened

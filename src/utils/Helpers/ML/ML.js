@@ -1,38 +1,9 @@
 import * as AppInfo from '../../Constants/AppInfo/AppInfoCore'
 import { bech32VerifyChecksum } from './bech32'
+import * as TransactionKind from '../TransactionKind/TransactionKind'
 import { ArrayHelper } from '@Helpers'
-import { LocalStorageService } from '@Storage'
 import Decimal from 'decimal.js'
 import { Mintlayer } from '@APIs'
-
-const calculateExchangeRate = (askAmount, giveAmount) => {
-  const ask = new Decimal(askAmount)
-  const give = new Decimal(giveAmount)
-
-  if (ask.isZero()) {
-    throw new Error('askAmount cannot be zero')
-  }
-
-  return give.dividedBy(ask).toString()
-}
-
-const getAmountInCoins = (
-  amountInAtoms,
-  atomsPerCoin = AppInfo.ML_ATOMS_PER_COIN,
-) => {
-  // Decimal division avoids float drift on the 11-decimal atom scale.
-  return new Decimal(amountInAtoms.toString())
-    .dividedBy(atomsPerCoin)
-    .toNumber()
-}
-
-const getAmountInAtoms = (
-  amountInCoins,
-  atomsPerCoin = AppInfo.ML_ATOMS_PER_COIN,
-) => {
-  // Decimal multiplication avoids float rounding on the 11-decimal scale.
-  return BigInt(new Decimal(amountInCoins).times(atomsPerCoin).toFixed(0))
-}
 
 const getSwapDetails = (transaction) => {
   // Extract transaction ID
@@ -104,22 +75,7 @@ const getSwapDetails = (transaction) => {
   return null
 }
 
-// localStorage key for the unconfirmed-transaction list — one definition
-// instead of eight hand-built copies that can drift.
-const getUnconfirmedTransactionKey = (accountName, networkType) =>
-  `${AppInfo.UNCONFIRMED_TRANSACTION_NAME}_${accountName}_${networkType}`
-
 const getParsedTransactions = (transactions, addresses) => {
-  const account = LocalStorageService.getItem('unlockedAccount')
-  const networkType = LocalStorageService.getItem('networkType')
-  const accountName = account && account.name
-  const unconfirmedTransactionString = getUnconfirmedTransactionKey(
-    accountName,
-    networkType,
-  )
-  const unconfirmedTransactions = LocalStorageService.getItem(
-    unconfirmedTransactionString,
-  )
   const filteredTransactions = ArrayHelper.removeDuplicates(
     transactions,
     (transaction) => transaction.id || transaction.txid,
@@ -128,49 +84,7 @@ const getParsedTransactions = (transactions, addresses) => {
     (a, b) => b.timestamp - a.timestamp,
   )
 
-  const isUncofirmedTransactionInList =
-    unconfirmedTransactions &&
-    sortedTransactions.some(
-      (transaction) =>
-        unconfirmedTransactions.filter(
-          (unconfirmedTransaction) =>
-            unconfirmedTransaction.txid === transaction.id,
-        ).length > 0,
-    )
-
-  if (unconfirmedTransactions && isUncofirmedTransactionInList) {
-    const unconfirmedTransactionsWithoutConfirmed =
-      unconfirmedTransactions.filter(
-        (unconfirmedTransaction) =>
-          !sortedTransactions.some(
-            (transaction) => transaction.id === unconfirmedTransaction.txid,
-          ),
-      )
-    LocalStorageService.setItem(
-      unconfirmedTransactionString,
-      unconfirmedTransactionsWithoutConfirmed,
-    )
-  }
-
-  if (unconfirmedTransactions && !isUncofirmedTransactionInList) {
-    sortedTransactions.unshift(...unconfirmedTransactions)
-  }
-
   return sortedTransactions.map((transaction) => {
-    if (!transaction.outputs) {
-      return {
-        direction: transaction.direction,
-        destAddress: transaction.destAddress,
-        value: transaction.value,
-        confirmations: transaction.confirmations,
-        date: transaction.date,
-        txid: transaction.txid,
-        fee: transaction.fee,
-        isConfirmed: transaction.isConfirmed,
-        type: transaction.type,
-      }
-    }
-
     let withInputUTXO = true
 
     if (!transaction.inputs[0].utxo) {
@@ -195,11 +109,8 @@ const getParsedTransactions = (transactions, addresses) => {
 
     const direction = isInputMine ? 'out' : 'in'
 
-    let type = 'Transfer'
     let destAddress
     let value
-    let sameWalletTransaction = false
-    let delegationOwner
     let swapDetails = null
 
     const token_id = transaction.outputs.find(
@@ -220,22 +131,15 @@ const getParsedTransactions = (transactions, addresses) => {
         return !addresses.includes(output.destination)
       })
 
-      if (!destAddressOutput) {
-        destAddress = transaction.outputs[0].destination
-        sameWalletTransaction = true
-      } else {
-        destAddress = destAddressOutput.destination
-      }
+      destAddress = (destAddressOutput ?? transaction.outputs[0]).destination
 
       const totalValue = transaction.outputs.reduce((acc, output) => {
         if (!addresses.includes(output.destination)) {
           if (output.type === 'CreateOrder') {
-            type = 'CreateOrder'
             destAddress = output.conclude_key
             return acc + Number(output.give_value.amount.decimal)
           }
           if (order_id) {
-            type = 'FillOrder'
             destAddress = order_id
             const fillOrderInput = transaction.inputs.find(
               (input) => input.input.command === 'FillOrder',
@@ -254,25 +158,20 @@ const getParsedTransactions = (transactions, addresses) => {
             return acc + Number(output.value.amount.decimal)
           }
           if (output.type === 'CreateStakePool') {
-            type = 'CreateStakePool'
             destAddress = output.pool_id
             return acc + Number(output.data.amount.decimal)
           }
           if (output.type === 'DelegateStaking') {
-            type = 'DelegateStaking'
             destAddress = output.delegation_id
             return acc + Number(output.amount.decimal)
           }
           if (output.type === 'CreateDelegationId') {
-            type = 'CreateDelegationId'
             destAddress = output.pool_id
-            sameWalletTransaction = false
             return acc + Number(0)
           }
         }
         if (addresses.includes(output.destination)) {
           if (order_id) {
-            type = 'FillOrder'
             destAddress = order_id
             const fillOrderInput = transaction.inputs.find(
               (input) => input.input.command === 'FillOrder',
@@ -283,20 +182,15 @@ const getParsedTransactions = (transactions, addresses) => {
             }
           }
           if (output.type === 'CreateStakePool') {
-            type = 'CreateStakePool'
             destAddress = output.pool_id
             return acc + Number(output.data.amount.decimal)
           }
           if (output.type === 'DelegateStaking') {
-            type = 'DelegateStaking'
             destAddress = output.delegation_id
             return acc + Number(output.amount.decimal)
           }
           if (output.type === 'CreateDelegationId') {
-            type = 'CreateDelegationId'
             destAddress = output.pool_id
-            delegationOwner = output.destination
-            sameWalletTransaction = false
             return acc + Number(0)
           }
         }
@@ -329,7 +223,6 @@ const getParsedTransactions = (transactions, addresses) => {
               }
             }
             if (output.type === 'FillOrder') {
-              type = 'FillOrder'
               destAddress = output.order_id
               return acc + Number(output.data.amount.decimal)
             }
@@ -359,7 +252,6 @@ const getParsedTransactions = (transactions, addresses) => {
             if (
               transaction.inputs[0].input?.account_type === 'DelegationBalance'
             ) {
-              type = 'Delegate Withdrawal'
               destAddress = transaction.inputs[0].input?.delegation_id
             }
 
@@ -378,9 +270,17 @@ const getParsedTransactions = (transactions, addresses) => {
     const isConfirmed = confirmations > 0
     const blockId = transaction.block_id
 
+    const { kind, counterparty } = TransactionKind.readKind(
+      transaction,
+      addresses,
+      direction,
+    )
+
     return {
       blockId,
       direction,
+      kind,
+      counterparty,
       destAddress,
       value: value || 0,
       confirmations,
@@ -388,12 +288,9 @@ const getParsedTransactions = (transactions, addresses) => {
       txid,
       fee,
       isConfirmed,
-      type,
-      sameWalletTransaction,
       token_id,
       nft_id,
       order_id,
-      ...(delegationOwner && { delegationOwner }),
     }
   })
 }
@@ -420,22 +317,12 @@ const isMlPoolIdValid = (poolId, network) => {
     : testnetRegex.test(poolId) && bech32VerifyChecksum(poolId, ['tpool'])
 }
 
-const isMlDelegationIdValid = (delegationId, network) => {
-  const mainnetRegex = /^mdelg[a-z0-9]{30,}$/
-  const testnetRegex = /^tdelg[a-z0-9]{30,}$/
+const isMlTokenIdValid = (tokenId, network) => {
+  const mainnetRegex = /^mmltk1[a-z0-9]{30,}$/
+  const testnetRegex = /^tmltk1[a-z0-9]{30,}$/
   return network === AppInfo.NETWORK_TYPES.MAINNET
-    ? mainnetRegex.test(delegationId) &&
-        bech32VerifyChecksum(delegationId, ['mdelg'])
-    : testnetRegex.test(delegationId) &&
-        bech32VerifyChecksum(delegationId, ['tdelg'])
-}
-
-const isMlOrderIdValid = (orderId, network) => {
-  const mainnetRegex = /^mordr[a-z0-9]{30,}$/
-  const testnetRegex = /^tordr[a-z0-9]{30,}$/
-  return network === AppInfo.NETWORK_TYPES.MAINNET
-    ? mainnetRegex.test(orderId) && bech32VerifyChecksum(orderId, ['mordr'])
-    : testnetRegex.test(orderId) && bech32VerifyChecksum(orderId, ['tordr'])
+    ? mainnetRegex.test(tokenId) && bech32VerifyChecksum(tokenId, ['mmltk'])
+    : testnetRegex.test(tokenId) && bech32VerifyChecksum(tokenId, ['tmltk'])
 }
 
 const formatAddress = (address, limitSize = 24) => {
@@ -485,7 +372,7 @@ const getMlAddressLink = (address, network) => {
     network === AppInfo.NETWORK_TYPES.MAINNET
       ? AppInfo.ML_EXPLORER_MAINNET
       : AppInfo.ML_EXPLORER_TESTNET
-  return `${baseUrl}/address/${address}`
+  return `${baseUrl}address/${address}`
 }
 
 const getMlTransactionLink = (txId, network) => {
@@ -496,71 +383,16 @@ const getMlTransactionLink = (txId, network) => {
     network === AppInfo.NETWORK_TYPES.MAINNET
       ? AppInfo.ML_EXPLORER_MAINNET
       : AppInfo.ML_EXPLORER_TESTNET
-  return `${baseUrl}/tx/${txId}`
-}
-
-// Rebuilds the growth of the total staked balance over time from the
-// wallet's parsed Mintlayer transactions:
-// - 'DelegateStaking' (out) adds to the stake (new delegation / add funds)
-// - 'Delegate Withdrawal' (in) removes from it
-// The last point is anchored to the live delegation total, which also
-// includes rewards accrued while staking.
-const buildStakeGrowthSeries = (transactions, currentTotal = null) => {
-  const events = (transactions || [])
-    .filter(
-      (tx) =>
-        tx.type === 'DelegateStaking' || tx.type === 'Delegate Withdrawal',
-    )
-    .sort((a, b) => (a.date || 0) - (b.date || 0))
-
-  const series = []
-  let contributed = 0
-  let withdrawn = 0
-
-  events.forEach((tx) => {
-    const value = Number(tx.value) || 0
-    if (tx.type === 'DelegateStaking') {
-      contributed += value
-    } else {
-      withdrawn += value
-    }
-    if (series.length === 0) {
-      series.push(0)
-    }
-    series.push(contributed - withdrawn)
-  })
-
-  if (
-    currentTotal != null &&
-    series.length > 0 &&
-    series[series.length - 1] !== currentTotal
-  ) {
-    series.push(currentTotal)
-  }
-
-  // Delegation predates the parsed transaction history: still chart the
-  // live total instead of hiding the chart entirely.
-  if (series.length === 0 && currentTotal != null && currentTotal > 0) {
-    series.push(0, currentTotal)
-  }
-
-  return { series, contributed, withdrawn }
+  return `${baseUrl}tx/${txId}`
 }
 
 export {
   getParsedTransactions,
-  getAmountInAtoms,
-  getAmountInCoins,
   isMlAddressValid,
   isMlPoolIdValid,
-  isMlDelegationIdValid,
   formatAddress,
-  isMlOrderIdValid,
-  calculateExchangeRate,
-  getSwapDetails,
+  isMlTokenIdValid,
   getBatchData,
   getMlAddressLink,
   getMlTransactionLink,
-  buildStakeGrowthSeries,
-  getUnconfirmedTransactionKey,
 }

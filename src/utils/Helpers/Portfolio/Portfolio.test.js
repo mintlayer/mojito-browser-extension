@@ -4,6 +4,12 @@ import {
   formatPercent,
   formatChange,
   formatQuantity,
+  formatExactDigits,
+  formatPrice,
+  formatRoughWait,
+  formatFullDate,
+  formatCount,
+  formatDay,
   formatWorth,
   toneOfChange,
   holdingName,
@@ -86,4 +92,70 @@ test('tells up, down and flat apart', () => {
 test('names a testnet holding', () => {
   expect(holdingName('Mintlayer', true)).toBe('Mintlayer (Testnet)')
   expect(holdingName('Mintlayer', false)).toBe('Mintlayer')
+})
+
+test('prints a holding to its last atom without padding', () => {
+  expect(formatExactDigits(162.596, 11)).toBe('162.596')
+  expect(formatExactDigits(1250.00012, 11)).toBe('1,250.00012')
+  expect(formatExactDigits(0.00296584, 8)).toBe('0.00296584')
+  expect(formatExactDigits(0.000000001, 8)).toBe('0')
+  expect(formatExactDigits(10, 2)).toBe('10')
+  expect(formatExactDigits(1000, 0)).toBe('1,000')
+  expect(formatExactDigits(2.5, 0)).toBe('2')
+  expect(formatExactDigits(undefined, 8)).toBe('0')
+  expect(formatExactDigits('123456.12345678901', 11)).toBe(
+    '123,456.12345678901',
+  )
+  expect(formatExactDigits('99999999.99999999999', 11)).toBe(
+    '99,999,999.99999999999',
+  )
+  expect(formatExactDigits('not a number', 8)).toBe('0')
+})
+
+test('prints a price to cents, or to four figures under a dollar', () => {
+  expect(formatPrice(59803.3)).toBe('$59,803.30')
+  expect(formatPrice(1.5)).toBe('$1.50')
+  expect(formatPrice(1)).toBe('$1.00')
+  expect(formatPrice(0)).toBe('$0.00')
+  expect(formatPrice(-2)).toBe('$-2.00')
+  expect(formatPrice(0.0027)).toBe('$0.0027')
+  expect(formatPrice(0.00271234)).toBe('$0.002712')
+  expect(formatPrice(0.5)).toBe('$0.50')
+  expect(formatPrice(0.12345)).toBe('$0.1235')
+  expect(formatPrice(0.99999)).toBe('$1.00')
+  expect(formatPrice(0.0000012346)).toBe('$0.000001235')
+})
+
+test('says roughly how long until something', () => {
+  expect(formatRoughWait(-5)).toBe('~1 min')
+  expect(formatRoughWait(0.2)).toBe('~1 min')
+  expect(formatRoughWait(40)).toBe('~40 min')
+  expect(formatRoughWait(59.4)).toBe('~59 min')
+  expect(formatRoughWait(60)).toBe('~1 h')
+  expect(formatRoughWait(36 * 60)).toBe('~36 h')
+  expect(formatRoughWait(48 * 60 - 1)).toBe('~48 h')
+  expect(formatRoughWait(48 * 60)).toBe('~2 days')
+  expect(formatRoughWait(10 * 24 * 60)).toBe('~10 days')
+})
+
+test('dates a moment in full, in the local zone', () => {
+  expect(formatFullDate(new Date(2026, 8, 12, 14, 32).getTime())).toBe(
+    '12 Sep 2026, 14:32',
+  )
+  expect(formatFullDate(new Date(2025, 0, 3, 4, 5).getTime())).toBe(
+    '3 Jan 2025, 04:05',
+  )
+  expect(formatFullDate(new Date(2025, 11, 31, 23, 59).getTime())).toBe(
+    '31 Dec 2025, 23:59',
+  )
+})
+
+test('counts with separators', () => {
+  expect(formatCount(42456)).toBe('42,456')
+  expect(formatCount(7)).toBe('7')
+})
+
+test('names a day by its date and month', () => {
+  expect(formatDay(new Date(2026, 3, 4, 23, 59).getTime())).toBe('4 Apr')
+  expect(formatDay(new Date(2025, 11, 31).getTime())).toBe('31 Dec')
 })

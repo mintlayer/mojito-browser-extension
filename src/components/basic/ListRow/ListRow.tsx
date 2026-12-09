@@ -33,27 +33,44 @@ const ListRow = ({
   const classes = [styles.row]
   if (onClick && !disabled) classes.push(styles.pressable)
   if (disabled) classes.push(styles.disabled)
-  return (
-    <div
-      className={classes.join(' ')}
-      onClick={disabled ? undefined : onClick}
-      data-testid={dataTestId}
-    >
+  const content = (
+    <>
       {badge}
-      <div className={styles.main}>
-        <div className={styles.title}>{title}</div>
-        <div
+      <span className={styles.main}>
+        <span className={styles.title}>{title}</span>
+        <span
           className={`${styles.caption} ${mutedCaption ? styles.muted : ''}`}
         >
           {caption}
-        </div>
-      </div>
-      <div className={styles.side}>
-        <div className={styles.amount}>{amount}</div>
+        </span>
+      </span>
+      <span className={styles.side}>
+        <span className={styles.amount}>{amount}</span>
         {meta ? (
-          <div className={`${styles.meta} ${styles[metaTone]}`}>{meta}</div>
+          <span className={`${styles.meta} ${styles[metaTone]}`}>{meta}</span>
         ) : null}
-      </div>
+      </span>
+    </>
+  )
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        className={classes.join(' ')}
+        onClick={onClick}
+        disabled={disabled}
+        data-testid={dataTestId}
+      >
+        {content}
+      </button>
+    )
+  }
+  return (
+    <div
+      className={classes.join(' ')}
+      data-testid={dataTestId}
+    >
+      {content}
     </div>
   )
 }

@@ -160,7 +160,7 @@ test('stops listening when it goes away and closes its sheet', () => {
   const { unmount } = render(<SettingsConnections />)
   fireEvent.click(row())
   expect(
-    screen.getByText('Connected sites', { selector: 'div' }),
+    screen.getByRole('dialog', { name: 'Connected sites' }),
   ).toBeInTheDocument()
 
   fireEvent.click(document.querySelector('.backdrop') as Element)

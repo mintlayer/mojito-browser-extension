@@ -39,3 +39,31 @@ test('a disabled row ignores presses and draws no empty meta', () => {
   expect(onClick).not.toHaveBeenCalled()
   expect(container.querySelector('.meta')).toBeNull()
 })
+
+test('a row with an action is a button the keyboard can reach', () => {
+  render(
+    <ListRow
+      badge={null}
+      title="Mintlayer"
+      caption="2,154.3774 ML"
+      amount="$5.82"
+      onClick={jest.fn()}
+    />,
+  )
+  const row = screen.getByRole('button', { name: /Mintlayer/ })
+  expect(row).toHaveAttribute('type', 'button')
+  row.focus()
+  expect(row).toHaveFocus()
+})
+
+test('a row without an action is not a button', () => {
+  render(
+    <ListRow
+      badge={null}
+      title="Mintlayer"
+      caption="2,154.3774 ML"
+      amount="$5.82"
+    />,
+  )
+  expect(screen.queryByRole('button')).not.toBeInTheDocument()
+})

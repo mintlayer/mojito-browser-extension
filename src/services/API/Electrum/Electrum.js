@@ -4,14 +4,10 @@ import { LocalStorageService } from '@Storage'
 import { isAbortError } from 'src/utils/Helpers/AbortError/AbortError'
 
 const ELECTRUM_ENDPOINTS = {
-  GET_LAST_BLOCK_HASH: '/blocks/tip/hash',
   GET_TRANSACTION_DATA: '/tx/:txid',
   GET_TRANSACTION_HEX: '/tx/:txid/hex',
   GET_OUTSPEND: '/tx/:txid/outspend/:vout',
-  GET_TRANSACTION_STATUS: '/tx/:txid/status',
   GET_ADDRESS_TRANSACTIONS: '/address/:address/txs',
-  GET_ADDRESS_MEMPOOL_TRANSACTIONS: '/address/:address/txs/mempool',
-  GET_ADDRESS: '/address/:address',
   GET_ADDRESS_UTXO: '/address/:address/utxo',
   GET_LAST_BLOCK_HEIGHT: '/blocks/tip/height',
   GET_FEES_ESTIMATES: '/fee-estimates',
@@ -90,9 +86,6 @@ const tryServers = async (endpoint, body = null) => {
   }
 }
 
-const getLastBlockHash = () =>
-  tryServers(ELECTRUM_ENDPOINTS.GET_LAST_BLOCK_HASH)
-
 const getTransactionData = (txid) =>
   tryServers(
     ELECTRUM_ENDPOINTS.GET_TRANSACTION_DATA.replace(
@@ -118,33 +111,9 @@ const getOutspend = (txid, vout) =>
     ).replace(':vout', encodeURIComponent(String(vout))),
   )
 
-const getTransactionStatus = (txid) =>
-  tryServers(
-    ELECTRUM_ENDPOINTS.GET_TRANSACTION_STATUS.replace(
-      ':txid',
-      encodeURIComponent(txid),
-    ),
-  )
-
 const getAddressTransactions = (address) =>
   tryServers(
     ELECTRUM_ENDPOINTS.GET_ADDRESS_TRANSACTIONS.replace(
-      ':address',
-      encodeURIComponent(address),
-    ),
-  )
-
-const getAddressMempoolTransactions = (address) =>
-  tryServers(
-    ELECTRUM_ENDPOINTS.GET_ADDRESS_MEMPOOL_TRANSACTIONS.replace(
-      ':address',
-      encodeURIComponent(address),
-    ),
-  )
-
-const getAddress = (address) =>
-  tryServers(
-    ELECTRUM_ENDPOINTS.GET_ADDRESS.replace(
       ':address',
       encodeURIComponent(address),
     ),
@@ -226,14 +195,10 @@ const getAddressUtxosBatch = async (addresses) => {
 }
 
 export {
-  getLastBlockHash,
   getTransactionData,
-  getTransactionStatus,
   getTransactionHex,
   getOutspend,
   getAddressTransactions,
-  getAddressMempoolTransactions,
-  getAddress,
   getAddressUtxo,
   requestElectrum,
   getLastBlockHeight,

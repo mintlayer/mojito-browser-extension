@@ -25,3 +25,14 @@
   color: var(--mo-ink-900);
   box-shadow: 0 1px 3px rgba(14, 21, 34, 0.1);
 }
+
+.compact {
+  gap: 2px;
+  padding: 3px;
+  border-radius: 12px;
+}
+
+.compact .item {
+  padding: 7px 10px;
+  font-size: 10px;
+}

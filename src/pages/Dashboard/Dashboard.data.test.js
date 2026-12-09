@@ -27,6 +27,9 @@ const resetState = () => {
 
 jest.mock('@Hooks', () => ({
   __esModule: true,
+  useHiddenBalances: jest.requireActual(
+    '../../hooks/UseHiddenBalances/useHiddenBalances',
+  ).default,
   useBtcWalletInfo: () => mockState.btc,
   useMlWalletInfo: () => mockState.ml,
   useExchangeRates: (coin) => ({ exchangeRate: mockState.rates[coin] }),
@@ -34,11 +37,6 @@ jest.mock('@Hooks', () => ({
     yesterdayExchangeRate: mockState.yesterday[coin],
   }),
   useTokenPrices: () => ({ tokenPrices: mockState.tokenPrices }),
-}))
-
-jest.mock('src/hooks/UseOneDayAgoHist/useOneDayAgoHist', () => ({
-  __esModule: true,
-  default: (coin) => ({ historyRates: [`${coin}-history`] }),
 }))
 
 jest.mock('@APIs', () => ({
@@ -89,11 +87,12 @@ jest.mock('@ComposedComponents', () => ({
   TxRow: ({ t }) => (
     <div
       data-testid="tx"
-      data-type={t.type}
+      data-type={t.kind}
       data-sym={t.sym}
       data-chain={t.chain}
       data-amount={String(t.amount)}
       data-hidden={String(t.hidden)}
+      onClick={t.onClick}
     />
   ),
   AssetRow: ({ a }) => (
@@ -426,7 +425,7 @@ describe('balance privacy', () => {
 })
 
 describe('activity', () => {
-  test('merges both chains newest first and resolves token tickers', () => {
+  test('merges both chains newest first, what waits for a block on top, and resolves token tickers', () => {
     mockState.btc.transactions = [
       { txid: 'b1', date: 20, direction: 'in', value: 1 },
     ]
@@ -443,27 +442,27 @@ describe('activity', () => {
 
     const rows = screen.getAllByTestId('tx')
     expect(rows.map((row) => row.dataset.sym)).toEqual([
+      'MTK',
       'ML',
       'BTC',
       'OTH',
-      'MTK',
     ])
     expect(rows.map((row) => row.dataset.chain)).toEqual([
       'Mintlayer',
-      'Bitcoin',
       'Mintlayer',
+      'Bitcoin',
       'Mintlayer',
     ])
     expect(rows.map((row) => row.dataset.type)).toEqual([
-      'send',
-      'receive',
-      'receive',
-      'receive',
+      'received',
+      'sent',
+      'received',
+      'received',
     ])
     expect(screen.queryByText('No activity yet')).not.toBeInTheDocument()
   })
 
-  test('orders undated Bitcoin activity last and masks it when hidden', () => {
+  test('orders undated Bitcoin activity first and masks it when hidden', () => {
     localStorage.setItem('hideBalances', 'true')
     mockState.btc.transactions = [
       { txid: 'b0', direction: 'in', value: 1 },
@@ -473,7 +472,7 @@ describe('activity', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Activity' }))
 
     const rows = screen.getAllByTestId('tx')
-    expect(rows.map((row) => row.dataset.type)).toEqual(['send', 'receive'])
+    expect(rows.map((row) => row.dataset.type)).toEqual(['received', 'sent'])
     rows.forEach((row) => expect(row.dataset.hidden).toBe('true'))
   })
 
@@ -492,6 +491,21 @@ describe('activity', () => {
     expect(
       screen.getAllByTestId('tx').map((row) => row.dataset.amount),
     ).toEqual(['12', '11', '10', '9', '8', '7', '6', '5', '4', '3'])
+  })
+
+  test('opens a transaction on its own screen', () => {
+    mockState.btc.transactions = [
+      { txid: 'b1', date: 20, direction: 'in', value: 1 },
+      { date: 10, direction: 'in', value: 1 },
+    ]
+    renderDashboard({ transactions: [] })
+    fireEvent.click(screen.getByRole('tab', { name: 'Activity' }))
+
+    const [withId, withoutId] = screen.getAllByTestId('tx')
+    fireEvent.click(withoutId)
+    expect(location.pathname).toBe('/dashboard')
+    fireEvent.click(withId)
+    expect(location.pathname).toBe('/transaction/Bitcoin/b1')
   })
 
   test('copes with no transaction lists at all', () => {
@@ -517,30 +531,13 @@ describe('navigation', () => {
     expect(location.pathname).toBe('/staking')
   })
 
-  test.each([
-    ['Mintlayer', '/wallet/Mintlayer/send-ml-transaction'],
-    ['Bitcoin', '/wallet/Bitcoin/send-btc-transaction'],
-  ])('Send asks for the chain and opens the %s flow', (chain, path) => {
+  test('Send starts the send flow, where the asset is chosen', () => {
     renderDashboard({ addresses: null })
 
     fireEvent.click(screen.getByTestId('quick-send'))
-    const sheet = screen.getByTestId('sheet')
-    expect(within(sheet).getByText('Send')).toBeInTheDocument()
 
-    fireEvent.click(within(sheet).getByText(chain))
-
-    expect(location.pathname).toBe(path)
+    expect(location.pathname).toBe('/send')
     expect(screen.queryByTestId('sheet')).not.toBeInTheDocument()
-  })
-
-  test('the Send sheet closes without going anywhere', () => {
-    renderDashboard()
-
-    fireEvent.click(screen.getByTestId('quick-send'))
-    fireEvent.click(screen.getByTestId('sheet-close'))
-
-    expect(screen.queryByTestId('sheet')).not.toBeInTheDocument()
-    expect(location.pathname).toBe('/dashboard')
   })
 
   test('the NFTs tab lists NFTs and links to all of them', () => {

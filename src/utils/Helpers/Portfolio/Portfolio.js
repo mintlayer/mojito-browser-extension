@@ -1,6 +1,8 @@
 // How the Mojito Mobile Wallet v2 design prints figures on the wallet
 // screen (mobile src/wallet/portfolio/format.ts), for plain JS numbers.
 
+import Decimal from 'decimal.js'
+
 const CURRENCY_SIGN = '$'
 
 const EXACT_PLACES = 12
@@ -49,6 +51,65 @@ const formatQuantity = (quantity, places, symbol) => {
   return `${group(units)}${rest === undefined ? '' : '.' + rest} ${symbol}`
 }
 
+const decimalOf = (quantity) => {
+  try {
+    return new Decimal(quantity || 0)
+  } catch {
+    return new Decimal(0)
+  }
+}
+
+const formatExactDigits = (quantity, places) => {
+  const [units, fraction] = decimalOf(quantity)
+    .toDecimalPlaces(places, Decimal.ROUND_DOWN)
+    .toFixed()
+    .split('.')
+  return `${group(units)}${fraction ? '.' + fraction : ''}`
+}
+
+const formatPrice = (value) => {
+  if (value <= 0) return formatFiat(value)
+  const places = Math.max(2, 3 - Math.floor(Math.log10(value)))
+  const rounded = value.toFixed(places)
+  if (Number(rounded) >= 1) return formatFiat(Number(rounded))
+  return CURRENCY_SIGN + rounded.replace(/(\.\d\d\d*?)0+$/, '$1')
+}
+
+const formatRoughWait = (minutes) => {
+  if (minutes < 60) return `~${Math.max(1, Math.round(minutes))} min`
+  if (minutes < 48 * 60) return `~${Math.round(minutes / 60)} h`
+  return `~${Math.round(minutes / (24 * 60))} days`
+}
+
+const MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+]
+
+const pad = (value) => String(value).padStart(2, '0')
+
+const formatFullDate = (at) => {
+  const when = new Date(at)
+  return `${when.getDate()} ${MONTHS[when.getMonth()]} ${when.getFullYear()}, ${pad(when.getHours())}:${pad(when.getMinutes())}`
+}
+
+const formatCount = (count) => group(String(count))
+
+const formatDay = (at) => {
+  const when = new Date(at)
+  return `${when.getDate()} ${MONTHS[when.getMonth()]}`
+}
+
 const formatWorth = (value) =>
   value === null || value === undefined || Number.isNaN(value)
     ? UNKNOWN_FIGURE
@@ -68,11 +129,18 @@ export {
   UNKNOWN_FIGURE,
   MASK_AMOUNT,
   MASK_WORTH,
+  decimalOf,
   splitFiat,
   formatFiat,
   formatPercent,
   formatChange,
   formatQuantity,
+  formatExactDigits,
+  formatPrice,
+  formatRoughWait,
+  formatFullDate,
+  formatCount,
+  formatDay,
   formatWorth,
   toneOfChange,
   holdingName,

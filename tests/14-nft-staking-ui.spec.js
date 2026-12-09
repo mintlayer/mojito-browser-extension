@@ -21,7 +21,7 @@ beforeEach(async ({ page: newPage }) => {
 })
 
 test('NFTs tab renders the collection area', async () => {
-  await page.getByRole('button', { name: 'NFTs' }).click()
+  await page.getByRole('tab', { name: 'NFTs' }).click()
 
   // honest empty state once the NFT fetch settles; tiles when it holds NFTs
   await page
@@ -43,10 +43,9 @@ test('NFTs tab renders the collection area', async () => {
 test('Stake screen exposes delegation management', async () => {
   await page.getByRole('button', { name: 'Stake' }).click()
 
-  await expect(page.getByText('Staking', { exact: true })).toBeVisible()
-  await expect(page.getByText('Delegations', { exact: true })).toBeVisible()
-  await expect(
-    page.getByRole('button', { name: 'Create new delegation' }),
-  ).toBeVisible()
-  await expect(page.getByText('Pool list')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Staking' })).toBeVisible()
+  await expect(page.getByTestId('create-delegation')).toBeVisible({
+    timeout: 60000,
+  })
+  await expect(page.getByRole('link', { name: 'Pool list' })).toBeVisible()
 })

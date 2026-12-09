@@ -1,26 +1,21 @@
 /* eslint-disable no-undef */
 /* global chrome */
 
-import { LOGIN_TIMEOUT_MINUTES } from '../utils/Constants/WalletLifecycle'
-
 /**
  * SECURITY CONTRACT — dApp connections are PERMISSION-LEVEL AUTHORIZATIONS.
  *
  * - A grant is created ONLY by an explicit user approval (handlePopupResponse
  *   with a connect result) and stored per-origin in `connectedSites`.
  * - A grant is revoked IMMEDIATELY and durably on disconnect — from the
- *   dApp itself (`disconnect` method), from the wallet settings
- *   (`disconnectSite`), or on wallet lock/logout — the wallet UI announces
- *   both with the `walletLocked` action and persists TWO durable witnesses
- *   the worker sweeps against: its lock clock ('walletLockAt'), which
- *   catches the 30-minute auto-lock even when no wallet page is open to
- *   observe it (the worker cannot read the wallet pages' localStorage),
- *   and a revocation epoch ('grantsRevokedAt', stamped at every lock and
- *   NEVER re-stamped by an unlock), which survives the fresh mirror
- *   re-stamp of a re-unlock so a lost `walletLocked` notify can never
- *   leave the pre-logout grants answering — and every revocation is
- *   persisted to storage and PROPAGATED to the site's open tabs
- *   (notifyOriginRevoked), so no page keeps acting on a dead grant.
+ *   dApp itself (`disconnect` method) or from the wallet settings
+ *   (`disconnectSite`) — and when its wallet is deleted (`accountDeleted`).
+ *   Every revocation is persisted to storage and PROPAGATED to the site's
+ *   open tabs (notifyOriginRevoked), so no page keeps acting on a dead grant.
+ * - A grant belongs to the wallet that approved it. The wallet UI publishes
+ *   the wallet it unlocks to chrome.storage.local ('walletAccount'); unlocking
+ *   another wallet REVOKES every grant of the previous one. Locking the
+ *   wallet revokes nothing: a request from a connected site opens the
+ *   approval surface, which asks to unlock first.
  * - A grant authorizes ONLY the network it was approved on. The wallet UI
  *   publishes its active network to chrome.storage.local ('networkType' —
  *   the worker cannot read the wallet pages' localStorage); switching
@@ -54,6 +49,7 @@ export const initBackground = () => {
     popupWindowId: null,
     // the panel confirmed it displayed the request (owns the approval)
     panelAcked: false,
+    origin: null,
   })
 
   const popupSlot = createApprovalSlot()
@@ -69,43 +65,8 @@ export const initBackground = () => {
   // not revert the adopted value — reverting would un-sweep grants the
   // adoption already revoked.
   let networkAdopted = false
-  // The wallet UI mirrors its lock clock here ('walletLockAt' in
-  // chrome.storage.local — ms epoch): stamped at EVERY registry write —
-  // unlock, throttled activity refresh, pagehide, logout — so a live
-  // session's stamp is at most one persist interval stale and a session
-  // hard-killed without a pagehide still leaves an aging stamp. The worker
-  // cannot read the wallet pages' localStorage, so without this mirror the
-  // 30-minute auto-lock would fire only when a LIVE wallet page happens to
-  // re-check — with no page open, locked-wallet grants would keep
-  // answering checkConnection/getSession forever, across worker and
-  // browser restarts.
-  let walletLockAt = null
-  // Set once the storage.onChanged listener has adopted a mirror write: a
-  // boot snapshot landing afterwards is OLDER (read before the write) and
-  // must not revert the adopted value — a stale null would lose the pagehide
-  // stamp for this worker's lifetime, a stale expired value would false-sweep
-  // an unlocked wallet's live grants at boot.
-  let lockMirrorAdopted = false
-  // The durable revocation epoch ('grantsRevokedAt' in chrome.storage.local
-  // — ms epoch, stamped by the wallet UI at every lock/logout): every grant
-  // approved at or before it is revoked, whatever the liveness mirror reads.
-  // Unlike the mirror it is NEVER re-stamped by an unlock, so it survives
-  // the fresh mirror re-stamp that would otherwise erase the already-expired
-  // logout witness in the lost-notify case (both walletLocked sends failed,
-  // the worker stayed dead, the re-unlock overwrote the mirror before it
-  // was ever observed). null = no epoch observed (legacy storage, or the
-  // wallet was never locked): no epoch-based deletion at all.
-  let grantsRevokedAt = null
-  // Same adoption rule as the mirror: a live epoch write landing while the
-  // boot snapshot is in flight is NEWER than the snapshot — a stale
-  // snapshot must not revert the adopted epoch to null, or this worker
-  // would never sweep the grants that epoch revoked.
-  let revocationEpochAdopted = false
-  // Same expiry semantics as AccountProvider.checkAccountLockState: whole
-  // minutes since the stamp, rounded up.
-  const isLockMirrorExpired = (value) =>
-    typeof value === 'number' &&
-    Math.ceil((Date.now() - value) / 60000) >= LOGIN_TIMEOUT_MINUTES
+  let activeAccount = null
+  let accountAdopted = false
   const pendingResponses = new Map()
 
   // Open the wallet in the browser side panel when the toolbar icon is clicked
@@ -133,7 +94,7 @@ export const initBackground = () => {
   // a reload can fail with "wallet not found". On install/update/reload
   // (runtime.onInstalled) and browser start (onStartup), ping every open
   // tab's content script and re-inject where it is dead.
-  const CONTENT_SCRIPT_FILE = 'explorer/content-script.js'
+  const CONTENT_SCRIPT_FILE = 'explorer-content.js'
 
   // The wallet content script can only live on web pages. Restricted
   // targets (chrome://, about:, file:, other extensions' pages...) can
@@ -227,18 +188,31 @@ export const initBackground = () => {
   const hasLiveGrant = (origin) => {
     const grant = connectedSites[origin]
     if (!grant) return false
+    if (!Array.isArray(grant.addressesByChain?.mintlayer?.change)) return false
     if (!activeNetwork) return true
     return grant.network === activeNetwork
+  }
+
+  const normalizeAccount = (value) =>
+    typeof value === 'string' && value ? value : null
+
+  const revokeGrantsFromOtherAccounts = () => {
+    if (!activeAccount) return
+    const staleOrigins = Object.keys(connectedSites).filter(
+      (origin) => connectedSites[origin]?.account !== activeAccount,
+    )
+    if (!staleOrigins.length) return
+    revokeOrigins(staleOrigins)
   }
 
   // Grants from another network must never answer, not even from storage:
   // DELETE them (a fresh approval always overwrites/recreates the grant, so
   // deletion leaves no read path to stale addresses) and notify the sites'
   // open tabs — same propagation as a disconnect — so cached SDK clients
-  // drop the stale addresses. The persist routes through the SAME durable
-  // path as the lock/epoch revocations (revokeOrigins/persistRevocation):
-  // a failed write retries once and leaves revocationPending set, so a
-  // later sweep/persist heals the deletion instead of silently losing it.
+  // drop the stale addresses. The persist routes through the durable
+  // revocation path (revokeOrigins/persistRevocation): a failed write
+  // retries once and leaves revocationPending set, so a later persist heals
+  // the deletion instead of silently losing it.
   const revokeGrantsFromOtherNetworks = () => {
     if (!activeNetwork) return
     const staleOrigins = Object.keys(connectedSites).filter(
@@ -276,17 +250,19 @@ export const initBackground = () => {
   // as the network-switch revocation above.
   const revokeGrantsFromUnsupportedOrigins = () => {
     const unsupportedOrigins = Object.keys(connectedSites).filter(
-      (origin) => !isSupportedOrigin(origin),
+      (origin) =>
+        !isSupportedOrigin(origin) ||
+        !Array.isArray(
+          connectedSites[origin]?.addressesByChain?.mintlayer?.change,
+        ),
     )
     if (!unsupportedOrigins.length) return
     revokeOrigins(unsupportedOrigins)
   }
 
-  // Revokes EVERY grant — the walletLocked action and the lock-mirror sweep
-  // share this path, with the same propagation as per-site disconnects:
-  // durable deletion + notifyOriginRevoked to the sites' open tabs. The
-  // persist is retried ONCE after a short backoff before reporting failure:
-  // a silently lost revocation would reload the grants on the next boot.
+  // Revocations persist the whole map; a failed write is retried ONCE after
+  // a short backoff before reporting failure: a silently lost revocation
+  // would reload the grants on the next boot.
   const REVOCATION_PERSIST_RETRY_MS = 250
   // True from the moment grants are dropped from the in-memory map until the
   // durable revocation is CONFIRMED by a successful persist. While set, the
@@ -314,108 +290,62 @@ export const initBackground = () => {
       done?.({ result: { revoked: origins.length } })
     })
   }
+  // A signing request of a site whose grant is revoked must not stay
+  // answerable: its dApp is told at once and its popup is closed.
+  const failPendingRequestsOf = (origins) => {
+    if (popupSlot.requestId == null) return
+    if (!origins.includes(popupSlot.origin)) return
+    if (!popupSlot.panelMode && typeof popupSlot.id === 'number') {
+      api.windows.remove(popupSlot.id, () => {
+        void api.runtime.lastError
+      })
+    }
+    failSlot(
+      popupSlot,
+      errorOf('NOT_CONNECTED', 'This site was disconnected from the wallet.'),
+    )
+  }
+
   const revokeOrigins = (origins, done) => {
     for (const origin of origins) {
       delete connectedSites[origin]
     }
+    failPendingRequestsOf(origins)
     revocationPending = true
     persistRevocation(origins, done, 0)
   }
-  const revokeAllGrants = (done) => {
-    const origins = Object.keys(connectedSites)
+  // Revokes every grant `isStale` picks. When the in-memory map holds none,
+  // a previous attempt may have emptied it without ever persisting (both
+  // writes failed): the storage snapshot then still holds the grants and is
+  // re-read — WITHOUT re-hydrating the in-memory map, so a fresh approval
+  // completing meanwhile is never clobbered by the stale snapshot.
+  const revokeMatching = (isStale, done) => {
+    const origins = Object.keys(connectedSites).filter((origin) =>
+      isStale(connectedSites[origin]),
+    )
     if (origins.length) {
       revokeOrigins(origins, done)
       return
     }
-
-    // Empty in-memory map: a genuine no-op — UNLESS a previous attempt
-    // emptied the map without ever persisting (both writes failed, or the
-    // worker died mid-persist). Then the storage snapshot still holds the
-    // grants and a re-send must re-attempt the whole revocation against it.
     if (!revocationPending) {
-      done?.({ result: { revoked: 0 } })
+      done({ result: { revoked: 0 } })
       return
     }
     api.storage.local.get(['connectedSites'], (data) => {
       if (api.runtime.lastError) {
-        done?.({ error: api.runtime.lastError.message })
-        return
-      }
-      // Read the durable keys WITHOUT re-hydrating the in-memory map: a
-      // fresh connect approval completing while this get was in flight must
-      // not be clobbered by the stale snapshot. Deleting absent keys is a
-      // no-op, and the whole-map persist preserves the newer grant.
-      const durable = Object.keys(data.connectedSites || {})
-      if (!durable.length) {
-        // the failure self-healed elsewhere (e.g. another sweep persisted
-        // the same removal): nothing left to revoke
-        revocationPending = false
-        done?.({ result: { revoked: 0 } })
-        return
-      }
-      revokeOrigins(durable, done)
-    })
-  }
-
-  // Enforcement entry point for BOTH durable revocation witnesses, run at
-  // boot, on every lock-state storage write, and on any inbound message:
-  // 1. an EXPIRED LOCK MIRROR — the 30-minute auto-lock fired while no
-  //    wallet page was open to announce it — revokes EVERY grant, exactly
-  //    the walletLocked lifecycle;
-  // 2. the REVOCATION EPOCH — deletes every grant approved at or before
-  //    'grantsRevokedAt'. This is the witness an unlock's fresh mirror
-  //    re-stamp cannot erase: in the lost-notify case a re-unlock
-  //    overwrites the already-expired logout mirror before the worker
-  //    observes it, but the epoch survives and still sweeps the pre-logout
-  //    grants. Grants carry their approval-time timestamp (set in
-  //    handlePopupResponse), so grants approved after the re-unlock
-  //    (timestamp > epoch) legitimately survive; a grant whose age cannot
-  //    be proven (no timestamp) fails closed, like a grant without a
-  //    network stamp.
-  const sweepRevokedGrants = () => {
-    if (isLockMirrorExpired(walletLockAt)) {
-      revokeAllGrants()
-      return
-    }
-    if (typeof grantsRevokedAt !== 'number') return
-    const staleGrant = (grant) =>
-      !(
-        typeof grant?.timestamp === 'number' &&
-        grant.timestamp > grantsRevokedAt
-      )
-    const staleOrigins = Object.keys(connectedSites).filter((origin) =>
-      staleGrant(connectedSites[origin]),
-    )
-    if (staleOrigins.length) {
-      revokeOrigins(staleOrigins)
-      return
-    }
-    // Empty in-memory map: a genuine no-op — UNLESS a previous epoch sweep
-    // emptied the map without ever persisting (both writes failed while this
-    // worker lived). Then the storage snapshot still holds the pre-epoch
-    // grants and every later sweep must re-attempt the deletion against it —
-    // the same durable-snapshot re-read revokeAllGrants uses, filtered
-    // through the epoch predicate: grants approved after the epoch
-    // legitimately survive, in memory or in storage. As there, the durable
-    // keys are read WITHOUT re-hydrating the in-memory map: deleting absent
-    // keys is a no-op and the whole-map persist preserves a newer grant.
-    if (!revocationPending) return
-    api.storage.local.get(['connectedSites'], (data) => {
-      if (api.runtime.lastError) {
-        // revocationPending stays set: the next sweep re-reads and retries
+        done({ error: api.runtime.lastError.message })
         return
       }
       const durable = data.connectedSites || {}
       const staleDurable = Object.keys(durable).filter((origin) =>
-        staleGrant(durable[origin]),
+        isStale(durable[origin]),
       )
       if (!staleDurable.length) {
-        // the failure self-healed elsewhere (e.g. another writer persisted
-        // the same removal): nothing left for this witness to revoke
         revocationPending = false
+        done({ result: { revoked: 0 } })
         return
       }
-      revokeOrigins(staleDurable)
+      revokeOrigins(staleDurable, done)
     })
   }
 
@@ -433,51 +363,37 @@ export const initBackground = () => {
     messageQueue.length = 0
   }
   api.storage.local.get(
-    ['connectedSites', 'networkType', 'walletLockAt', 'grantsRevokedAt'],
+    ['connectedSites', 'networkType', 'walletAccount'],
     (data) => {
       if (api.runtime.lastError) {
         console.error('[Mintlayer] Storage get error:', api.runtime.lastError)
       } else {
         connectedSites = data.connectedSites || {}
-        // Same adoption rule as the network: a live mirror write landing
-        // while this read was in flight is NEWER than any snapshot — the
-        // stale boot value must not revert it.
-        if (!lockMirrorAdopted) {
-          walletLockAt =
-            typeof data.walletLockAt === 'number' ? data.walletLockAt : null
-        }
-        // Same for the epoch: a live logout write landing while this read
-        // was in flight is NEWER than the snapshot — reverting the adopted
-        // epoch to the snapshot's (absent/older) value would let the grants
-        // it revoked answer for this worker's whole lifetime.
-        if (!revocationEpochAdopted) {
-          grantsRevokedAt =
-            typeof data.grantsRevokedAt === 'number'
-              ? data.grantsRevokedAt
-              : null
-        }
         if (!networkAdopted) {
           activeNetwork = normalizeNetwork(data.networkType)
         }
+        if (!accountAdopted) {
+          activeAccount = normalizeAccount(data.walletAccount)
+        }
         // A switch that happened while this worker was dead still left grants
-        // approved on the OLD network in storage: revoke them before any
-        // queued message is answered. Runs on whatever snapshot loaded, so a
-        // stale snapshot can still only shrink the map, never answer from it.
+        // approved on the OLD network or by another wallet in storage: revoke
+        // them before any queued message is answered. Runs on whatever
+        // snapshot loaded, so a stale snapshot can still only shrink the map,
+        // never answer from it.
         revokeGrantsFromOtherNetworks()
+        revokeGrantsFromOtherAccounts()
         // A grant left under an unsupported key ("null", "unknown") by an
         // earlier build can never be answered, but would linger in storage
         // — and in the wallet's Connections list — until a later sweep:
         // remove it now, before any queued message is answered.
         revokeGrantsFromUnsupportedOrigins()
-        // Same for the durable lock witnesses: a lock that expired while NO
-        // wallet page was open to announce it (the mirror is the only
-        // witness) and a revocation whose walletLocked notify was lost (the
-        // epoch survives the re-unlock's mirror re-stamp) must sweep before
-        // any queued message is answered.
-        sweepRevokedGrants()
       }
       // one-time cleanup of the pre-window-keyed pending request
-      api.storage.local.remove('pendingRequest')
+      api.storage.local.remove([
+        'pendingRequest',
+        'walletLockAt',
+        'grantsRevokedAt',
+      ])
       // Sweep orphan `pendingRequest:<windowId>` keys left behind when the
       // service worker was killed before an approval resolved. The key list
       // is snapshotted BEFORE the queued messages drain, so a live approval
@@ -527,30 +443,13 @@ export const initBackground = () => {
           revokeGrantsFromOtherNetworks()
         }
       }
-      // Lock-mirror writes land here too: unlock, throttled activity
-      // refresh, pagehide and logout all stamp it (a live session's stamp
-      // stays fresh — never a null). The write is ADOPTED (newer than any
-      // boot snapshot in flight), and an already-expired value revokes
-      // immediately; a fresh value just updates the in-memory clock.
-      if (changes.walletLockAt) {
-        walletLockAt =
-          typeof changes.walletLockAt.newValue === 'number'
-            ? changes.walletLockAt.newValue
-            : null
-        lockMirrorAdopted = true
-        sweepRevokedGrants()
-      }
-      // A revocation epoch lands here when a lock/logout stamps it — even
-      // when the walletLocked message was lost (the worker observes the
-      // durable write directly). The write is ADOPTED like the mirror's,
-      // and the grants the epoch revokes are swept immediately.
-      if (changes.grantsRevokedAt) {
-        grantsRevokedAt =
-          typeof changes.grantsRevokedAt.newValue === 'number'
-            ? changes.grantsRevokedAt.newValue
-            : null
-        revocationEpochAdopted = true
-        sweepRevokedGrants()
+      if (changes.walletAccount) {
+        const next = normalizeAccount(changes.walletAccount.newValue)
+        if (next !== activeAccount) {
+          activeAccount = next
+          accountAdopted = true
+          revokeGrantsFromOtherAccounts()
+        }
       }
     })
   }
@@ -659,6 +558,7 @@ export const initBackground = () => {
     slot.windowId = windowId
     slot.opening = true
     slot.requestId = request.requestId
+    slot.origin = request.origin
     slot.panelAcked = false
     pendingResponses.set(request.requestId, sendResponse)
 
@@ -673,6 +573,7 @@ export const initBackground = () => {
       .open({ tabId: sender.tab.id })
       .then(() => {
         slot.opening = false
+        if (slot.requestId !== request.requestId) return
         api.storage.local.set(
           { [pendingRequestKeyFor(windowId)]: { ...request, windowId } },
           () => {
@@ -871,6 +772,7 @@ export const initBackground = () => {
 
     slot.opening = true
     slot.requestId = request.requestId
+    slot.origin = request.origin
     pendingResponses.set(request.requestId, sendResponse)
 
     api.windows.create(
@@ -882,6 +784,14 @@ export const initBackground = () => {
         focused: true,
       },
       (win) => {
+        if (slot.requestId !== request.requestId) {
+          if (typeof win?.id === 'number') {
+            api.windows.remove(win.id, () => {
+              void api.runtime.lastError
+            })
+          }
+          return
+        }
         slot.opening = false
         slot.id = win?.id ?? false
 
@@ -943,6 +853,37 @@ export const initBackground = () => {
     }
   }
 
+  // The overlap popup becomes the sole owner and the panel's pending request
+  // is withdrawn, so a late-loading panel will not prompt for an
+  // already-claimed request.
+  const handOverToPopup = (slot) => {
+    if (typeof slot.windowId === 'number') {
+      clearPendingRequest(slot.windowId)
+    }
+    slot.id = slot.popupWindowId
+    slot.panelMode = false
+    slot.windowId = null
+    slot.popupWindowId = null
+    slot.opening = false
+    slot.panelAcked = false
+  }
+
+  // The side panel holds a port while it shows approvals: closing the panel
+  // disconnects it, and a request it was showing is cancelled instead of
+  // blocking every later request until the worker restarts. An overlap
+  // popup still open takes the request over.
+  const APPROVAL_PANEL_PORT = 'approval-panel:'
+  const releasePanel = (windowId) => {
+    for (const slot of [connectSlot, popupSlot]) {
+      if (!slot.panelMode || slot.windowId !== windowId) continue
+      if (typeof slot.popupWindowId === 'number') {
+        handOverToPopup(slot)
+        continue
+      }
+      failSlot(slot, errorOf('REQUEST_CANCELLED', 'Request cancelled'))
+    }
+  }
+
   // Overlap resolution when a surface DISPLAYS the request (ack): the first
   // surface to display owns the request, the loser is dismissed. The ack
   // carries the acking surface's own window id (Browser.notifyApprovalDisplayed);
@@ -952,23 +893,53 @@ export const initBackground = () => {
       typeof ackWindowId === 'number' && ackWindowId === slot.popupWindowId
 
     if (isPopupAck) {
-      // the popup displayed first: it becomes the sole owner and the
-      // panel's pending request is withdrawn, so a late-loading panel
-      // will not prompt for an already-claimed request
-      if (typeof slot.windowId === 'number') {
-        clearPendingRequest(slot.windowId)
-      }
-      slot.id = slot.popupWindowId
-      slot.panelMode = false
-      slot.windowId = null
-      slot.popupWindowId = null
-      slot.opening = false
-      slot.panelAcked = false
+      handOverToPopup(slot)
     } else {
       // the panel displayed: it owns the request; dismiss the popup
       slot.panelAcked = true
       closeOverlapPopup(slot)
     }
+  }
+
+  const sessionOf = (grant) => ({
+    address: grant.address,
+    addressesByChain: grant.addressesByChain,
+    network: grant.network,
+    timestamp: grant.timestamp,
+  })
+
+  // The wallet UI tells the worker the addresses the unlocked wallet has
+  // now, and its next change address first: the grants that wallet approved
+  // on this network answer with them from then on.
+  const refreshSessions = ({ account, network, mintlayer }) => {
+    if (!activeAccount || account !== activeAccount) return
+    if (!activeNetwork || network !== activeNetwork) return
+    if (!Array.isArray(mintlayer?.receiving)) return
+    if (!Array.isArray(mintlayer.change)) return
+    let changed = false
+    for (const origin of Object.keys(connectedSites)) {
+      if (!hasLiveGrant(origin)) continue
+      const grant = connectedSites[origin]
+      const next = {
+        ...grant,
+        address: {
+          [network]: {
+            receiving: mintlayer.receiving,
+            change: mintlayer.change,
+          },
+        },
+        addressesByChain: { ...grant.addressesByChain, mintlayer },
+      }
+      if (JSON.stringify(next) === JSON.stringify(grant)) continue
+      connectedSites[origin] = next
+      changed = true
+    }
+    if (!changed) return
+    api.storage.local.set({ connectedSites }, () => {
+      if (api.runtime.lastError) {
+        console.error('[Mintlayer] Storage set error:', api.runtime.lastError)
+      }
+    })
   }
 
   // Handle popup responses from the wallet UI
@@ -1009,9 +980,14 @@ export const initBackground = () => {
 
     if (rejected) {
       respond({
-        error:
-          error ||
-          errorOf('USER_REJECTED', 'User rejected the request in the wallet'),
+        error: error?.code
+          ? error
+          : errorOf(
+              'USER_REJECTED',
+              typeof error === 'string' && error
+                ? error
+                : 'User rejected the request in the wallet',
+            ),
       })
       return
     }
@@ -1025,6 +1001,7 @@ export const initBackground = () => {
         address: result.address,
         addressesByChain: result.addressesByChain,
         network: result.network,
+        account: activeAccount,
         timestamp: Date.now(),
       }
       api.storage.local.set({ connectedSites }, () => {
@@ -1088,6 +1065,7 @@ export const initBackground = () => {
       }
 
       delete connectedSites[targetOrigin]
+      failPendingRequestsOf([targetOrigin])
       api.storage.local.set({ connectedSites }, () => {
         if (api.runtime.lastError) {
           console.error('[Mintlayer] Storage set error:', api.runtime.lastError)
@@ -1100,17 +1078,20 @@ export const initBackground = () => {
       return true
     }
 
-    // Wallet lock/logout (manual logout or the 30-minute auto-lock expiry,
-    // both observed by AccountProvider): revoke EVERY grant. This is the
-    // lifecycle the revocation contract promises — a locked wallet must not
-    // keep answering dApps on pre-lock grants. Gated to the wallet's own
-    // pages like every other wallet-UI action. The reply reports failure so
-    // the wallet can re-send: a silently lost revocation would reload the
-    // grants on the next boot.
-    if (message.action === 'walletLocked') {
+    if (message.action === 'accountDeleted') {
       if (!isFromExtensionPage(sender)) return false
-      revokeAllGrants(sendResponse)
+      const account = normalizeAccount(message.account)
+      revokeMatching(
+        (grant) => !grant?.account || grant.account === account,
+        sendResponse,
+      )
       return true
+    }
+
+    if (message.action === 'refreshSession') {
+      if (!isFromExtensionPage(sender)) return false
+      refreshSessions(message)
+      return false
     }
 
     if (!message.method) return false
@@ -1147,7 +1128,7 @@ export const initBackground = () => {
       // in case the sweep was missed) is treated as absent, so the dApp
       // gets a FRESH approval flow instead of the stale session.
       if (hasLiveGrant(origin)) {
-        sendResponse({ result: connectedSites[origin] })
+        sendResponse({ result: sessionOf(connectedSites[origin]) })
         return false
       }
 
@@ -1169,7 +1150,7 @@ export const initBackground = () => {
         sender,
       )
     } else if (message.method === 'signTransaction') {
-      if (!connectedSites[origin]) {
+      if (!hasLiveGrant(origin)) {
         sendResponse({
           error: errorOf(
             'NOT_CONNECTED',
@@ -1195,7 +1176,7 @@ export const initBackground = () => {
         sender,
       )
     } else if (message.method === 'signChallenge') {
-      if (!connectedSites[origin]) {
+      if (!hasLiveGrant(origin)) {
         sendResponse({
           error: errorOf(
             'NOT_CONNECTED',
@@ -1217,11 +1198,35 @@ export const initBackground = () => {
         sendResponse,
         sender,
       )
+    } else if (message.method === 'requestSecretHash') {
+      if (!hasLiveGrant(origin)) {
+        sendResponse({
+          error: errorOf(
+            'NOT_CONNECTED',
+            'This site is not connected to the wallet. Call connect first.',
+          ),
+        })
+        return false
+      }
+
+      return openApprovalTarget(
+        popupSlot,
+        {
+          origin,
+          requestId: message.requestId,
+          action: 'requestSecretHash',
+          data: {},
+          network: connectedSites[origin].network,
+        },
+        sendResponse,
+        sender,
+      )
     } else if (message.method === 'version') {
       sendResponse({ result: api.runtime.getManifest().version })
     } else if (message.method === 'disconnect') {
       if (connectedSites[origin]) {
         delete connectedSites[origin]
+        failPendingRequestsOf([origin])
         api.storage.local.set({ connectedSites }, () => {
           if (api.runtime.lastError) {
             console.error(
@@ -1279,16 +1284,21 @@ export const initBackground = () => {
   // session map is loaded — answering a "connect" against a half-loaded map
   // would tell already-connected sites they are not connected.
   api.runtime.onMessage.addListener((message, sender, sendResponse) => {
-    // Piggyback lock enforcement (no alarms permission): any message is
-    // exactly the moment a stale grant could be used, so a mirror expiry
-    // or an epoch revocation observed while this worker stays alive
-    // revokes BEFORE it is answered.
-    sweepRevokedGrants()
     if (!connectedSitesLoaded) {
       messageQueue.push([message, sender, sendResponse])
       return true
     }
     return processMessage(message, sender, sendResponse)
+  })
+
+  api.runtime.onConnect.addListener((port) => {
+    if (!port.name.startsWith(APPROVAL_PANEL_PORT)) return
+    if (!isFromExtensionPage(port.sender ?? {})) return
+    const windowId = Number(port.name.slice(APPROVAL_PANEL_PORT.length))
+    port.onDisconnect.addListener(() => {
+      void api.runtime.lastError
+      releasePanel(windowId)
+    })
   })
 
   // Clean up window state and answer waiting dApps when an approval window

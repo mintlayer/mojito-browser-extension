@@ -1,12 +1,11 @@
 import React, { useContext } from 'react'
 import { MintlayerContext } from '@Contexts'
 import { Loading } from '@ComposedComponents'
+import { Locks } from '@Helpers'
 import { ReactComponent as LockIcon } from '@Assets/images/icon-lock.svg'
 
 import LockedBalanceListItem from './LockedBalanceListItem'
 import styles from './LockedBalanceList.module.css'
-
-const BLOCK_TIME_SECONDS = 120
 
 const LockedBalanceList = () => {
   const {
@@ -17,56 +16,11 @@ const LockedBalanceList = () => {
     currentHeight,
   } = useContext(MintlayerContext)
 
-  const updatedUtxosList = lockedUtxos
-    .map((utxo) => {
-      if (utxo.utxo.lock.type === 'ForBlockCount') {
-        const initialTransaction = transactions.find(
-          (tx) => tx.txid === utxo.outpoint.source_id,
-        )
-
-        if (!initialTransaction) return null
-
-        const blocksToUnlock =
-          utxo.utxo.lock.content - initialTransaction.confirmations
-
-        if (blocksToUnlock < 0) return null
-
-        const unlockHeight =
-          currentHeight -
-          initialTransaction.confirmations +
-          utxo.utxo.lock.content
-        const timestamp =
-          parseInt(initialTransaction.date) +
-          utxo.utxo.lock.content * BLOCK_TIME_SECONDS
-        const progress =
-          initialTransaction.confirmations / utxo.utxo.lock.content
-
-        return {
-          ...utxo,
-          computed: {
-            blocksToUnlock,
-            unlockHeight,
-            timestamp,
-            progress: Math.min(progress, 1),
-          },
-        }
-      }
-
-      if (utxo.utxo.lock.type === 'UntilTime') {
-        const timestamp = utxo.utxo.lock.content
-
-        return {
-          ...utxo,
-          computed: {
-            timestamp,
-          },
-        }
-      }
-
-      return null
-    })
-    .filter(Boolean)
-    .sort((a, b) => a.computed.timestamp - b.computed.timestamp)
+  const updatedUtxosList = Locks.activeLocks(
+    lockedUtxos,
+    transactions,
+    currentHeight,
+  )
 
   const totalLocked =
     lockedBalance ||

@@ -1,0 +1,42 @@
+.head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  background: var(--mo-accent-soft);
+  color: var(--mo-accent);
+}
+
+.names {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+
+.host {
+  margin: 0;
+  font: var(--mo-text-sheet-title);
+  letter-spacing: var(--mo-tracking-sheet-title);
+  color: var(--mo-ink-900);
+  overflow-wrap: anywhere;
+}
+
+.origin {
+  margin: 0;
+  font: var(--mo-text-wallet-address);
+  font-size: 11px;
+  color: var(--mo-ink-400);
+  overflow-wrap: anywhere;
+  user-select: text;
+}

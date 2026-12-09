@@ -2,7 +2,7 @@ import { ReactNode } from 'react'
 import styles from './Tag.module.css'
 
 interface TagProps {
-  c?: 'grey' | 'amber' | 'teal' | 'green' | 'violet' | 'red'
+  c?: 'grey' | 'amber' | 'teal' | 'green' | 'violet' | 'red' | 'accent' | 'warn'
   children: ReactNode
 }
 

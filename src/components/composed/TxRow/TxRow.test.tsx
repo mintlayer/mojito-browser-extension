@@ -1,9 +1,9 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { Portfolio } from '@Helpers'
 import TxRow from './TxRow'
 
 const tx = {
-  type: 'receive' as const,
+  kind: 'received',
   sym: 'BTC',
   amount: 0.0052,
   when: 'Today, 09:14',
@@ -20,11 +20,16 @@ test('renders title, signed amount and a pending status', () => {
   expect(screen.getByTestId('icon-arrow_dn')).toBeInTheDocument()
 })
 
-test('renders outgoing amounts with a minus sign', () => {
-  render(<TxRow t={{ ...tx, type: 'send', sym: 'ML', amount: 120 }} />)
+test('renders outgoing amounts with a minus sign and separators', () => {
+  render(<TxRow t={{ ...tx, kind: 'sent', sym: 'ML', amount: 1250.5 }} />)
   expect(screen.getByText('Sent ML')).toBeInTheDocument()
-  expect(screen.getByText('-120 ML')).toBeInTheDocument()
+  expect(screen.getByText('-1,250.5 ML')).toBeInTheDocument()
   expect(screen.getByTestId('icon-arrow_up')).toBeInTheDocument()
+})
+
+test('prints a tiny amount in full rather than in exponent form', () => {
+  render(<TxRow t={{ ...tx, sym: 'ML', amount: 0.00000001 }} />)
+  expect(screen.getByText('+0.00000001 ML')).toBeInTheDocument()
 })
 
 test('a confirmed movement shows its worth instead of a status', () => {
@@ -36,33 +41,29 @@ test('a confirmed movement shows its worth instead of a status', () => {
 })
 
 test('draws the swap glyph for a swap', () => {
-  render(<TxRow t={{ ...tx, type: 'swap', sym: 'ML' }} />)
+  render(<TxRow t={{ ...tx, kind: 'swap', sym: 'ML', amount: null }} />)
   expect(screen.getByText('Swapped')).toBeInTheDocument()
   expect(screen.getByTestId('icon-swap')).toBeInTheDocument()
-})
-
-test('renders the NFT name for nft type', () => {
-  render(
-    <TxRow
-      t={{ ...tx, type: 'nft', name: 'Cryptobeat #341', amount: undefined }}
-    />,
-  )
-  expect(screen.getByText('Cryptobeat #341')).toBeInTheDocument()
+  expect(screen.getByText(Portfolio.UNKNOWN_FIGURE)).toBeInTheDocument()
 })
 
 test.each([
-  ['mint', { sym: 'ML' }, 'Minted ML', '+5 ML'],
-  ['burn', { sym: 'ML' }, 'Burned ML', '-5 ML'],
-  ['dapp', { sym: 'ML', to: 'Bridge' }, 'dApp payment · Bridge', '-5 ML'],
-  ['dapp', { sym: 'ML' }, 'dApp payment', '-5 ML'],
-  ['unknown', { sym: 'ML' }, 'Sent ML', '-5 ML'],
-])('titles a %s movement', (type, extra, title, amount) => {
+  ['delegated', 'Delegated ML', '-5 ML', 'icon-stake'],
+  ['delegation-created', 'Delegation created', '-5 ML', 'icon-stake'],
+  ['pool-created', 'Pool created', '-5 ML', 'icon-stake'],
+  ['withdrawn', 'Withdrawn ML', '+5 ML', 'icon-stake'],
+  ['order-created', 'Order placed', '-5 ML', 'icon-arrow_up'],
+  ['order-concluded', 'Order closed', '+5 ML', 'icon-arrow_dn'],
+  ['token-issued', 'Token issued', '-5 ML', 'icon-arrow_up'],
+  ['burned', 'Burned ML', '-5 ML', 'icon-arrow_up'],
+  ['other', 'Transaction', '-5 ML', 'icon-arrow_up'],
+])('titles a %s movement', (kind, title, amount, glyph) => {
   render(
     <TxRow
       t={{
         ...tx,
-        ...extra,
-        type: type as 'send',
+        kind,
+        sym: 'ML',
         amount: 5,
         status: undefined,
         conf: undefined,
@@ -71,32 +72,43 @@ test.each([
   )
   expect(screen.getByText(title)).toBeInTheDocument()
   expect(screen.getByText(amount)).toBeInTheDocument()
+  expect(screen.getByTestId(glyph)).toBeInTheDocument()
 })
 
-test('a dApp payment carries the stake glyph and an NFT comes in', () => {
-  const { rerender } = render(<TxRow t={{ ...tx, type: 'dapp' }} />)
-  expect(screen.getByTestId('icon-stake')).toBeInTheDocument()
+test('names a transfer to the wallet itself and signs only what it cost', () => {
+  const { rerender } = render(
+    <TxRow
+      t={{ ...tx, kind: 'self', sym: 'ML', amount: 0.25, status: undefined }}
+    />,
+  )
+  expect(screen.getByText('Sent to yourself')).toBeInTheDocument()
+  expect(screen.getByText('-0.25 ML')).toBeInTheDocument()
+  expect(screen.getByTestId('icon-arrow_up')).toBeInTheDocument()
 
-  rerender(<TxRow t={{ ...tx, type: 'nft', name: 'Beat' }} />)
-  expect(screen.getByText('NFT received')).toBeInTheDocument()
-  expect(screen.getByTestId('icon-arrow_dn')).toBeInTheDocument()
+  rerender(
+    <TxRow
+      t={{ ...tx, kind: 'self', sym: 'LAZY', amount: 0, status: undefined }}
+    />,
+  )
+  expect(screen.getByText('0 LAZY')).toBeInTheDocument()
 })
 
 test('masks the amount and worth of a hidden movement', () => {
-  render(
-    <TxRow
-      t={{ ...tx, hidden: true, status: 'Confirmed', usd: 10, type: 'nft' }}
-    />,
-  )
+  render(<TxRow t={{ ...tx, hidden: true, status: 'Confirmed', usd: 10 }} />)
   expect(screen.getByText(Portfolio.MASK_AMOUNT)).toBeInTheDocument()
   expect(screen.getByText(Portfolio.MASK_WORTH)).toBeInTheDocument()
+})
+
+test('marks a failed movement down', () => {
+  render(<TxRow t={{ ...tx, status: 'Failed' }} />)
+  expect(screen.getByText('Failed')).toHaveClass('down')
 })
 
 test('stands in for an unknown amount and leaves the meta empty', () => {
   render(
     <TxRow
       t={{
-        type: 'send',
+        kind: 'sent',
         sym: 'BTC',
         status: 'Confirmed',
       }}
@@ -109,20 +121,9 @@ test('stands in for an unknown amount and leaves the meta empty', () => {
   expect(row.querySelector('.caption')).toHaveClass('muted')
 })
 
-test('tones a failed movement down and a settled one flat', () => {
-  const { rerender } = render(<TxRow t={{ ...tx, status: 'Failed' }} />)
-  expect(screen.getByText('Failed')).toHaveClass('down')
-  expect(
-    screen.getByTestId('design-tx-row').querySelector('.pending'),
-  ).toBeNull()
-
-  rerender(<TxRow t={{ ...tx, status: undefined, usd: 3 }} />)
-  expect(screen.getByText('$3.00')).toHaveClass('flat')
-})
-
-test('passes the click through', () => {
+test('opens on a press', () => {
   const onClick = jest.fn()
   render(<TxRow t={{ ...tx, onClick }} />)
-  screen.getByTestId('design-tx-row').click()
+  fireEvent.click(screen.getByTestId('design-tx-row'))
   expect(onClick).toHaveBeenCalledTimes(1)
 })

@@ -1,4 +1,5 @@
 import Icon from '../../basic/Icon/Icon'
+import NetworkBadge from '../../basic/NetworkBadge/NetworkBadge'
 import WalletAvatar from '../../basic/WalletAvatar/WalletAvatar'
 import { Wallet } from '@Helpers'
 
@@ -31,14 +32,7 @@ const AccountHeader = ({
     >
       {Wallet.walletName({ name })}
     </span>
-    {isTestnet && (
-      <span
-        className={styles.networkBadge}
-        data-testid="network-badge"
-      >
-        Testnet
-      </span>
-    )}
+    <NetworkBadge isTestnet={isTestnet} />
     <div className={styles.spacer} />
     <button
       type="button"

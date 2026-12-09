@@ -1,9 +1,13 @@
-import { useState, useContext } from 'react'
+import { useContext, useEffect, useState } from 'react'
 
 import { MintlayerContext, SettingsContext } from '@Contexts'
-import { SignTransaction as SignTxHelpers, TransactionAmounts } from '@Helpers'
-import { CopyButton } from '@ComposedComponents'
-import { KV, Tag } from '@BasicComponents'
+import {
+  ML,
+  SignTransaction as SignTxHelpers,
+  TransactionAmounts,
+} from '@Helpers'
+import { CopyButton, DetailCard } from '@ComposedComponents'
+import { Tag } from '@BasicComponents'
 
 import styles from './TransactionSummary.module.css'
 
@@ -41,8 +45,8 @@ const utxoSourceAddressOf = (input, ownAddresses) => {
 // Where the funds come from: the first input whose source address is one
 // of the wallet's. getTransactionHEX signs an input with the key of
 // `utxo.destination || input.authority || input.destination` (or of
-// `outputs[0].destination` for every input when the first input is a
-// DelegationBalance withdrawal) and an input whose utxo carries an `htlc`
+// `outputs[0].destination` for a DelegationBalance withdrawal input) and an
+// input whose utxo carries an `htlc`
 // object with a key of that object instead; a FillOrder input is never
 // signed — its `destination` is encoded in the fill as the address the
 // acquired asset lands on. The From line reads a utxo's own address
@@ -51,10 +55,7 @@ const utxoSourceAddressOf = (input, ownAddresses) => {
 // nowhere in the signer. When no leg is the wallet's, the first utxo's
 // source address is shown as it is.
 const findOwnInputAddress = (inputs, ownAddresses) => {
-  const ownList = [
-    ...(ownAddresses.receiving || []),
-    ...(ownAddresses.change || []),
-  ]
+  const ownList = TransactionAmounts.ownAddressList(ownAddresses)
   const isOwn = (address) =>
     typeof address === 'string' && ownList.includes(address)
 
@@ -101,6 +102,27 @@ const OPERATION_LABELS = [
   ['isDelegateWithdraw', 'Withdraw from delegation'],
 ]
 
+const refundsHtlc = (inputs, ownAddresses) => {
+  const own = TransactionAmounts.ownAddressList(ownAddresses)
+  const keys = inputs
+    .filter(
+      (input) =>
+        input?.input?.input_type === 'UTXO' && input?.utxo?.type === 'Htlc',
+    )
+    .map((input) => input.utxo.htlc)
+  const ownsAny = (key) => keys.some((htlc) => own.includes(htlc?.[key]))
+  return !ownsAny('spend_key') && ownsAny('refund_key')
+}
+
+const operationLabelOf = (typeFlag, inputs, ownAddresses) => {
+  if (typeFlag === 'isSpendHtlc' && refundsHtlc(inputs, ownAddresses)) {
+    return 'Refund HTLC'
+  }
+  return (
+    OPERATION_LABELS.find(([flag]) => flag === typeFlag)?.[1] ?? 'Transaction'
+  )
+}
+
 // The two keys an Htlc OUTPUT commits (encode_output_htlc): whoever holds
 // the spend key can claim with the secret, whoever holds the refund key can
 // recover after the lock time. Each is labelled as this wallet's ("your
@@ -108,6 +130,8 @@ const OPERATION_LABELS = [
 // sees who can do what before entering a password. The rows are
 // informational only: nothing here blocks approval — the wallet's own
 // spender-shaped flow legitimately funds an escrow refunded elsewhere.
+const TOKEN_LOOKUP_LIMIT = 10
+
 const HTLC_CLAIM_KEY_LABEL = 'Claim key (with the secret)'
 const HTLC_REFUND_KEY_LABEL = 'Refund key (after the lock)'
 
@@ -121,10 +145,24 @@ const TransactionSummary = ({
   ownAddresses,
   technicalDetails,
   rawJsonNode,
+  walletFee,
 }) => {
-  const { tokenMap, allNetworkTokensData } = useContext(MintlayerContext)
+  const { tokenMap, allNetworkTokensData, loadTokensData } =
+    useContext(MintlayerContext)
   const { networkType } = useContext(SettingsContext)
   const [showDetails, setShowDetails] = useState(false)
+  const unknownTokens = TransactionAmounts.unknownTokenIds(
+    jsonRepresentation,
+    allNetworkTokensData,
+  )
+    .filter((id) => ML.isMlTokenIdValid(id, networkType))
+    .slice(0, TOKEN_LOOKUP_LIMIT)
+    .join(',')
+
+  useEffect(() => {
+    if (unknownTokens && loadTokensData)
+      loadTokensData(unknownTokens.split(','))
+  }, [unknownTokens, loadTokensData])
 
   // Fail closed on non-array inputs (the background forwards dApp params
   // unvalidated): normalized here so the From lookup can never crash, and
@@ -161,6 +199,8 @@ const TransactionSummary = ({
     intent,
   })
 
+  const unknownFeeText = walletFee ? `${walletFee} ${coinTicker}` : 'Unknown'
+
   const tickerOf = (tokenId) => {
     if (!tokenId) return coinTicker
     // a token id that is not a string or a number can neither be looked up
@@ -180,8 +220,7 @@ const TransactionSummary = ({
   const typeFlag = amountsMismatch
     ? null
     : SignTxHelpers.getTransactionType(jsonRepresentation, intentText)
-  const label =
-    OPERATION_LABELS.find(([flag]) => flag === typeFlag)?.[1] ?? 'Transaction'
+  const label = operationLabelOf(typeFlag, inputs, ownAddresses)
 
   return (
     <div
@@ -192,7 +231,8 @@ const TransactionSummary = ({
         <span className={styles.headerLabel}>{label}</span>
         {intentText && <Tag c="teal">Bridge</Tag>}
       </div>
-      <KV
+      <DetailCard
+        dataTestId="summary-details"
         rows={[
           [
             'From',
@@ -353,7 +393,7 @@ const TransactionSummary = ({
                     className={fee.error ? styles.amountError : styles.amount}
                   >
                     {fee.unknown
-                      ? 'Unknown'
+                      ? unknownFeeText
                       : (fee.error ?? `${fee.amount} ${coinTicker}`)}
                     {!fee.unknown && fee.error && fee.amount != null && (
                       <>
@@ -366,7 +406,7 @@ const TransactionSummary = ({
               ]
             : []),
           ['Network', networkType === 'testnet' ? 'Testnet' : 'Mainnet'],
-        ]}
+        ].map(([label, value]) => ({ label, value }))}
       />
 
       {amountsMismatch && (

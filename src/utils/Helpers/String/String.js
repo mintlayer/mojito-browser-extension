@@ -1,5 +1,6 @@
-const capitalizeFirstLetter = (string) => {
-  return string.charAt(0).toUpperCase() + string.slice(1)
-}
+const shorten = (text, head, tail) =>
+  text.length <= head + tail + 1
+    ? text
+    : `${text.slice(0, head)}…${text.slice(-tail)}`
 
-export { capitalizeFirstLetter }
+export { shorten }

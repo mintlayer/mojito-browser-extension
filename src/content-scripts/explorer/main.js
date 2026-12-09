@@ -9,14 +9,20 @@ export const initExplorerContentScript = () => {
     window.postMessage(cloneForPage(message), '*')
   }
 
+  const NETWORKS = ['mainnet', 'testnet']
+  const networkOf = (value) => (NETWORKS.includes(value) ? value : undefined)
+
   // Inject mojito.js into the page
-  try {
-    const script = document.createElement('script')
-    script.src = api.runtime.getURL('mojito.js')
-    script.onload = () => script.remove()
-    ;(document.head || document.documentElement).appendChild(script)
-  } catch (error) {
-    console.error('[Mojito] Failed to inject SDK:', error)
+  const injectProvider = (network) => {
+    try {
+      const script = document.createElement('script')
+      script.src = api.runtime.getURL('mojito.js')
+      if (network) script.dataset.network = network
+      script.onload = () => script.remove()
+      ;(document.head || document.documentElement).appendChild(script)
+    } catch (error) {
+      console.error('[Mojito] Failed to inject SDK:', error)
+    }
   }
 
   const origin = window.location.origin
@@ -48,20 +54,23 @@ export const initExplorerContentScript = () => {
     })
   }
 
-  // Tell pages with an existing session as soon as the content script loads.
+  const startSession = (session) => {
+    injectProvider(networkOf(session?.network))
+    if (!session) return
+    postToPage({
+      type: 'MINTLAYER_EVENT',
+      event: 'accountsChanged',
+      data: session.address,
+    })
+  }
+
   try {
     api.runtime.sendMessage({ method: 'getSession', origin }, (response) => {
-      if (api.runtime.lastError || !response?.result) return
-
-      postToPage({
-        type: 'MINTLAYER_EVENT',
-        event: 'accountsChanged',
-        data: response.result.address,
-      })
+      startSession(api.runtime.lastError ? null : response?.result)
     })
   } catch (error) {
-    // Nothing sensible to do at load time if the context is already gone.
     console.error('[Mojito] Extension context unavailable:', error.message)
+    injectProvider()
   }
 
   // Self-healing ping: the background pings every tab on extension

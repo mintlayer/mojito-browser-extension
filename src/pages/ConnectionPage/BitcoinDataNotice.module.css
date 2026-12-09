@@ -1,69 +1,30 @@
-.section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-md);
-  width: 100%;
+.card {
+  border: 1px solid var(--mo-border);
+  border-radius: 20px;
+  background: var(--mo-surface);
 }
 
-.toggleRow {
+.row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-md);
+  gap: 14px;
+  padding: 13px 15px;
 }
 
-.toggleText {
+.text {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
+  flex: 1;
   min-width: 0;
 }
 
-.toggleTitle {
-  font-size: var(--font-size-md);
-  font-weight: 600;
-  color: var(--be-text-0);
+.title {
+  font: var(--mo-text-row-title);
+  color: var(--mo-ink-900);
 }
 
-.toggleDescription {
-  font-size: var(--font-size-sm);
-  color: var(--be-text-2);
-}
-
-.infoBlock {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-sm);
-  padding: var(--space-md);
-  border-radius: 12px;
-  border: 1px solid oklch(0.82 0.16 70 / 0.3);
-  background: var(--be-amber-soft);
-}
-
-.infoIcon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  flex-shrink: 0;
-  margin-top: 1px;
-  border-radius: 50%;
-  background: var(--be-amber);
-  color: oklch(0.18 0.02 70);
-  font-size: var(--font-size-xs);
-  font-weight: bold;
-  font-style: italic;
-}
-
-.infoText {
-  margin: 0;
-  font-size: var(--font-size-sm);
-  line-height: 1.45;
-  color: var(--be-text-2);
-}
-
-.infoText strong {
-  color: var(--be-amber);
-  font-weight: 600;
+.caption {
+  font: var(--mo-text-row-caption);
+  color: var(--mo-ink-500);
 }

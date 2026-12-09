@@ -5,7 +5,6 @@ import {
   hexToSecret,
   validateSecretHex,
   generateSecretObject,
-  createSecretObjectFromHex,
 } from './Secret'
 
 const originalGetRandomValues = global.crypto.getRandomValues
@@ -140,26 +139,5 @@ describe('generateSecretObject', () => {
 
     expect(generateSecretHash(secret)).toStrictEqual(secretHash)
     expect(secretToHex(secretHash)).toBe(secretHashHex)
-  })
-})
-
-describe('createSecretObjectFromHex', () => {
-  it('returns null for an invalid hex string', () => {
-    expect(createSecretObjectFromHex('not-hex')).toBeNull()
-    expect(createSecretObjectFromHex('a'.repeat(63))).toBeNull()
-    expect(createSecretObjectFromHex(undefined)).toBeNull()
-  })
-
-  it('creates a secret object from a valid hex string, lowercasing it', () => {
-    const upperHex = 'A'.repeat(64)
-    const secretObject = createSecretObjectFromHex(upperHex)
-
-    expect(secretObject.secretHex).toBe('a'.repeat(64))
-    expect(Array.from(secretObject.secret)).toStrictEqual(
-      Array.from(new Uint8Array(32).fill(0xaa)),
-    )
-    expect(secretObject.secretHashHex).toBe(
-      'b3256e789b42b4e73b0954beb516ec7dfc032dd3',
-    )
   })
 })

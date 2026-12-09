@@ -1,11 +1,12 @@
 import { useState, useContext } from 'react'
+import { useNavigate } from 'react-router'
 
-import { TxRow, BeSheet, CopyButton } from '@ComposedComponents'
-import { PageWrapper, Seg, ChainBadge, KV, Eyebrow } from '@BasicComponents'
+import { TxRow } from '@ComposedComponents'
+import { PageWrapper, Seg, Eyebrow } from '@BasicComponents'
 import { useBtcWalletInfo } from '@Hooks'
 import { MintlayerContext } from '@Contexts'
 import { Transactions } from '@Helpers'
-const { adaptDesignTx, resolveTxSymbol } = Transactions
+const { activityOf, transactionPath } = Transactions
 
 import styles from './ActivityPage.module.css'
 
@@ -18,29 +19,27 @@ import styles from './ActivityPage.module.css'
  */
 const ActivityPage = () => {
   const [filter, setFilter] = useState('All')
-  const [selected, setSelected] = useState(null)
+  const navigate = useNavigate()
 
   const { transactions, tokenBalances, tokenMap } = useContext(MintlayerContext)
   const btcInfo = useBtcWalletInfo()
 
-  const all = [
-    ...(btcInfo.transactions || []).map((t) =>
-      adaptDesignTx(t, 'BTC', 'Bitcoin'),
-    ),
-    ...(transactions || []).map((t) =>
-      adaptDesignTx(
-        t,
-        resolveTxSymbol(t, tokenBalances, tokenMap),
-        'Mintlayer',
-      ),
-    ),
-  ]
+  const all = activityOf({
+    btc: btcInfo.transactions,
+    ml: transactions,
+    tokenBalances,
+    tokenMap,
+  })
 
   const list = all.filter(
     (t) =>
       filter === 'All' ||
       (filter === 'BTC' ? t.chain === 'Bitcoin' : t.chain === 'Mintlayer'),
   )
+  const openOf = (t) => {
+    const path = transactionPath(t)
+    return path ? () => navigate(path) : undefined
+  }
   const pending = list.filter((t) => t.status !== 'Confirmed')
   const history = list.filter((t) => t.status === 'Confirmed')
 
@@ -63,7 +62,7 @@ const ActivityPage = () => {
               {pending.map((t, i) => (
                 <TxRow
                   key={i}
-                  t={{ ...t, onClick: () => setSelected(t) }}
+                  t={{ ...t, onClick: openOf(t) }}
                 />
               ))}
             </div>
@@ -76,7 +75,7 @@ const ActivityPage = () => {
             history.map((t, i) => (
               <TxRow
                 key={i}
-                t={{ ...t, onClick: () => setSelected(t) }}
+                t={{ ...t, onClick: openOf(t) }}
               />
             ))
           ) : (
@@ -85,44 +84,6 @@ const ActivityPage = () => {
             </div>
           )}
         </div>
-
-        <BeSheet
-          open={!!selected}
-          onClose={() => setSelected(null)}
-          title="Transaction detail"
-        >
-          {selected && (
-            <>
-              <div className={styles.sheetHeader}>
-                <div className={styles.sheetAmount}>
-                  {selected.type === 'receive' ? '+' : '−'}
-                  {selected.amount} {selected.sym}
-                </div>
-                <ChainBadge chain={selected.chain} />
-              </div>
-              <KV
-                rows={[
-                  ['Date', selected.when],
-                  ['Status', selected.status],
-                  ...(selected.hash
-                    ? [
-                        [
-                          'Hash',
-                          <span
-                            key="hash"
-                            className={styles.hashLine}
-                          >
-                            {String(selected.hash).slice(0, 14)}…
-                            <CopyButton content={selected.hash} />
-                          </span>,
-                        ],
-                      ]
-                    : []),
-                ]}
-              />
-            </>
-          )}
-        </BeSheet>
       </div>
     </PageWrapper>
   )

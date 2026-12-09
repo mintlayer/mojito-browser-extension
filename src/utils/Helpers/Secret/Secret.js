@@ -70,24 +70,3 @@ export const generateSecretObject = () => {
     secretHashHex: secretToHex(secretHash),
   }
 }
-
-/**
- * Create secret object from existing hex string
- * @param {string} secretHex - Hex string of the secret
- * @returns {Object|null} Object containing secret, hash, and hex representations, or null if invalid
- */
-export const createSecretObjectFromHex = (secretHex) => {
-  if (!validateSecretHex(secretHex)) {
-    return null
-  }
-
-  const secret = hexToSecret(secretHex)
-  const secretHash = generateSecretHash(secret)
-
-  return {
-    secret,
-    secretHash,
-    secretHex: secretHex.toLowerCase(),
-    secretHashHex: secretToHex(secretHash),
-  }
-}

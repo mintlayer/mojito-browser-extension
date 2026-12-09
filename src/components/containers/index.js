@@ -6,22 +6,8 @@ import LoginContainer from './Login/Login.tsx'
 import SetPassword from './Login/SetPassword.tsx'
 
 import ShowAddress from './Wallet/ShowAddress'
-import Transaction from './Wallet/Transaction'
-import TransactionButton from './Wallet/TransactionButton'
-import TransactionDetails from './Wallet/TransactionDetails'
-import TransactionsList from './Wallet/TransactionsList'
-import TransactionAmount from './Wallet/TransactionAmount'
 
 import NftList from './Wallet/Nft/NftList'
-
-import DelegationList from './Wallet/Delegation/DelegationList'
-import DelegationDetails from './Wallet/Delegation/DelegationDetails'
-
-import OrderList from './Wallet/Orders/OrderList/OrderList'
-import OrderDetails from './Wallet/Orders/OrderDetails/OrderDetails'
-
-import SendBtcTransaction from './SendTransaction/SendBtcTransaction'
-import SendMlTransaction from './SendTransaction/SendMlTransaction'
 
 import DeleteAccount from './DeleteAccount/DeleteAccount'
 import SettingsDelete from './Settings/SettingsDelete/SettingsDelete'
@@ -46,16 +32,7 @@ import TransactionSummary from './SignTransaction/TransactionSummary/Transaction
 /* istanbul ignore next */
 const Wallet = {
   ShowAddress,
-  Transaction,
-  TransactionButton,
-  TransactionAmount,
-  TransactionDetails,
-  TransactionsList,
-  DelegationList,
-  DelegationDetails,
   NftList,
-  OrderList,
-  OrderDetails,
 }
 
 /* istanbul ignore next */
@@ -100,8 +77,6 @@ export {
   DeleteAccount,
   Wallet,
   Login,
-  SendBtcTransaction,
-  SendMlTransaction,
   Settings,
   Message,
   SignTransaction,

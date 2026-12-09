@@ -1,5 +1,7 @@
 import { useLocation } from 'react-router'
 import {
+  DappSession,
+  Pending,
   SignTransaction as SignTxHelpers,
   Secret,
   TransactionAmounts,
@@ -8,14 +10,16 @@ import { MOCKS } from './mocks'
 import {
   Button,
   Error as ErrorBanner,
+  Input,
   PageWrapper,
-  SiteBadge,
+  TextLink,
 } from '@BasicComponents'
-import { PopUp, TextField } from '@ComposedComponents'
+import { BeSheet, SecurityNote, SiteHead } from '@ComposedComponents'
 import { SignTransaction } from '@ContainerComponents'
 import { MintlayerContext } from '@Contexts'
 
-import './SignExternalTransaction.css'
+import HtlcSecretCard from './HtlcSecretCard'
+import styles from './SignExternalTransaction.module.css'
 import { useState, useContext, useEffect } from 'react'
 import { Network } from '../../services/Crypto/Mintlayer/@mintlayerlib-js'
 import { Account } from '@Entities'
@@ -30,6 +34,17 @@ const isDevelopment = process.env.NODE_ENV === 'development'
 // secret: the message only ever describes what failed.
 const htlcSpendRefusal = (message) =>
   Object.assign(new Error(message), { code: 'HTLC_SPEND_UNVERIFIED' })
+
+const noteSiteTransaction = ({ transactionBINrepresentation, ...note }) => {
+  try {
+    Pending.notePending({
+      ...note,
+      txid: SignTxHelpers.getTransactionId(transactionBINrepresentation),
+    })
+  } catch (error) {
+    console.error('Failed to note the signed transaction:', error)
+  }
+}
 
 const isWalletAddress = (address, walletAddresses) =>
   typeof address === 'string' && walletAddresses.includes(address)
@@ -269,6 +284,8 @@ export const resolveWalletSecretUse = ({
   }
 }
 
+const WAITING_FOR_CHAIN = 'Waiting for the network…'
+
 export const SignTransactionPage = () => {
   const { state: external_state } = useLocation()
   const [isModalOpen, setIsModalOpen] = useState(false)
@@ -298,6 +315,7 @@ export const SignTransactionPage = () => {
   const { networkType } = useContext(SettingsContext)
 
   const blockHeight = currentHeight ? BigInt(currentHeight) : 0n
+  const chainKnown = blockHeight > 0n
 
   // Secret management state for HTLC transactions
   const [generatedSecret, setGeneratedSecret] = useState(null)
@@ -313,7 +331,6 @@ export const SignTransactionPage = () => {
   const [signError, setSignError] = useState('')
 
   const [selectedMock, setSelectedMock] = useState('transfer')
-  const extraButtonStyles = ['buttonSignTransaction']
 
   // State to hold the potentially modified transaction data
   const [transactionState, setTransactionState] = useState(null)
@@ -336,13 +353,14 @@ export const SignTransactionPage = () => {
   const intent = state?.request?.data?.txData?.intent
   const tokenDecimalsById =
     TransactionAmounts.buildTokenDecimalsIndex(allNetworkTokensData)
+  const ownAddresses = {
+    receiving: currentMlAddresses.mlReceivingAddresses,
+    change: currentMlAddresses.mlChangeAddresses,
+  }
   const { blocked: approvalBlocked } = jsonRepresentation
     ? TransactionAmounts.reconcileApprovalAmounts(jsonRepresentation, {
         tokenDecimalsById,
-        ownAddresses: {
-          receiving: currentMlAddresses.mlReceivingAddresses,
-          change: currentMlAddresses.mlChangeAddresses,
-        },
+        ownAddresses,
         intent,
       })
     : { blocked: false }
@@ -350,6 +368,8 @@ export const SignTransactionPage = () => {
   const network = networkType === 'testnet' ? Network.Testnet : Network.Mainnet
 
   const hasIntent = Boolean(intent)
+  const intentUnsignable =
+    hasIntent && SignTxHelpers.fillsOrder(jsonRepresentation)
 
   // Fail closed on malformed payloads: legs may not even be arrays (the
   // background forwards dApp params unvalidated), their entries may not be
@@ -610,18 +630,6 @@ export const SignTransactionPage = () => {
         ...walletPrivKeys.mlChangePrivKeys,
       }
 
-      let intentEncode
-
-      if (state?.request?.data?.txData?.intent) {
-        const intent = state?.request?.data?.txData?.intent
-        intentEncode = SignTxHelpers.getTransactionIntent({
-          intent,
-          transactionBINrepresentation,
-          transactionJSONrepresentation,
-          addressesPrivateKeys: keysList,
-        })
-      }
-
       // The stored secret is looked up by the hash the ON-CHAIN output
       // carries — never by a value the request supplies — and must hash to
       // it before anything is built or signed with it.
@@ -700,6 +708,20 @@ export const SignTransactionPage = () => {
         }
       }
 
+      const secretBytes = secret_
+        ? new Uint8Array(Buffer.from(secret_, 'hex'))
+        : undefined
+
+      const intentEncode = intent
+        ? SignTxHelpers.getTransactionIntent({
+            intent,
+            transactionBINrepresentation,
+            transactionJSONrepresentation,
+            addressesPrivateKeys: keysList,
+            secret: secretBytes,
+          })
+        : undefined
+
       const transactionHex = SignTxHelpers.getTransactionHEX(
         {
           transactionBINrepresentation,
@@ -712,9 +734,7 @@ export const SignTransactionPage = () => {
                 state?.request?.data?.txData?.htlc?.multisig_challenge,
             },
           }),
-          secret: secret_
-            ? new Uint8Array(Buffer.from(secret_, 'hex'))
-            : undefined,
+          secret: secretBytes,
         },
         network,
         blockHeight,
@@ -724,7 +744,7 @@ export const SignTransactionPage = () => {
         },
       )
 
-      if (isHTLCCreateTx) {
+      if (isHTLCCreateTx && generatedSecret) {
         // save secret to account
         await Account.saveProvidedHtlsSecret({
           accountId: accountID,
@@ -736,6 +756,15 @@ export const SignTransactionPage = () => {
           },
         })
       }
+
+      noteSiteTransaction({
+        accountId: accountID,
+        network: networkType,
+        transactionBINrepresentation,
+        transaction: transactionJSONrepresentation,
+        ownAddresses,
+        tokenDecimalsById,
+      })
 
       const requestId = state?.request?.requestId
       const method = 'signTransaction_approve'
@@ -813,23 +842,22 @@ export const SignTransactionPage = () => {
     }
   }
 
+  const passkeyMode = hasPasskey && !usePasswordEntry
+  const hasRequest = Boolean(state?.request?.data?.txData?.JSONRepresentation)
+
+  const closeSheet = () => {
+    setPassword('')
+    setSecret('')
+    setIntentAcknowledged(false)
+    setIsModalOpen(false)
+  }
+
   return (
-    <PageWrapper>
-      <div className="SignTransaction">
-        <div className="header">
-          <h1 className="signTxTitle">Sign transaction</h1>
-        </div>
-
-        <div className="requestOrigin">
-          <SiteBadge
-            origin={origin || 'Unknown Website'}
-            unknown={!origin}
-          />
-        </div>
-
-        <div className="SignTxContent">
+    <PageWrapper className={styles.pageWrapper}>
+      <div className={styles.page}>
+        <div className={styles.content}>
           {!external_state && isDevelopment && (
-            <div className="mock_selector">
+            <div className={styles.mockSelector}>
               {Object.keys(MOCKS).map((key) => {
                 return (
                   <div
@@ -837,6 +865,7 @@ export const SignTransactionPage = () => {
                     onClick={() => selectMock(key)}
                     title={key}
                     className={selectedMock === key ? 'active' : ''}
+                    aria-pressed={selectedMock === key}
                   >
                     {key}
                   </div>
@@ -845,14 +874,14 @@ export const SignTransactionPage = () => {
             </div>
           )}
 
-          {state?.request?.data?.txData?.JSONRepresentation && (
+          <SiteHead site={DappSession.siteOf(origin)} />
+          <p className={styles.lead}>asks you to sign a transaction.</p>
+
+          {hasRequest && (
             <SignTransaction.TransactionSummary
               jsonRepresentation={state.request.data.txData.JSONRepresentation}
               intent={state.request.data.txData.intent}
-              ownAddresses={{
-                receiving: currentMlAddresses.mlReceivingAddresses,
-                change: currentMlAddresses.mlChangeAddresses,
-              }}
+              ownAddresses={ownAddresses}
               technicalDetails={
                 <SignTransaction.ExternalTransactionPreview data={state} />
               }
@@ -860,208 +889,163 @@ export const SignTransactionPage = () => {
             />
           )}
 
-          {!state?.request?.data?.txData?.JSONRepresentation && (
-            <ErrorBanner error="No pending sign request." />
-          )}
+          {!hasRequest && <ErrorBanner error="No pending sign request." />}
 
           {approvalBlocked && (
             <ErrorBanner error="Amount verification failed: the site-reported amounts do not match what this transaction would sign. For your safety, this request cannot be approved." />
           )}
 
-          {/* HTLC Secret Information */}
-          {isHTLCCreateTx && generatedSecret && (
-            <div className="htlc-secret-section">
-              <h3>HTLC Secret Generated</h3>
-              <div className="secret-info">
-                <div className="secret-item">
-                  <label>Secret (Hex):</label>
-                  <div className="secret-value">
-                    <span>{generatedSecret}</span>
-                    <button
-                      onClick={() =>
-                        navigator.clipboard.writeText(generatedSecret)
-                      }
-                      title="Copy secret"
-                    >
-                      📋
-                    </button>
-                  </div>
-                </div>
-                <div className="secret-item">
-                  <label>Secret Hash (Hex):</label>
-                  <div className="secret-value">
-                    <span>{generatedSecretHash}</span>
-                    <button
-                      onClick={() =>
-                        navigator.clipboard.writeText(generatedSecretHash)
-                      }
-                      title="Copy secret hash"
-                    >
-                      📋
-                    </button>
-                  </div>
-                </div>
-                <div className="secret-actions">
-                  {/* TODO: Add "Save Secret" button functionality here */}
-                  <p>
-                    <em>
-                      💡 Save this secret - you&apos;ll need it to claim the
-                      HTLC later!
-                    </em>
-                  </p>
-                </div>
-              </div>
-            </div>
+          {intentUnsignable && (
+            <ErrorBanner error={SignTxHelpers.INTENT_WITH_ORDER_FILL} />
           )}
+
+          {isHTLCCreateTx && generatedSecret && (
+            <HtlcSecretCard
+              secret={generatedSecret}
+              secretHash={generatedSecretHash}
+            />
+          )}
+
+          <SecurityNote
+            icon="info"
+            text="The site sends what you sign. Mojito does not send it for you."
+          />
         </div>
 
-        <div className="footer">
-          <Button
-            onClickHandle={handleReject}
-            extraStyleClasses={extraButtonStyles}
-            alternate
-          >
-            Decline
-          </Button>
+        <div className={styles.footer}>
           <Button
             onClickHandle={handleApprove}
-            extraStyleClasses={extraButtonStyles}
+            extraStyleClasses={[styles.action]}
             disabled={
-              !state?.request?.data?.txData?.JSONRepresentation ||
-              approvalBlocked
+              !hasRequest || approvalBlocked || intentUnsignable || !chainKnown
             }
+            dataTestId="review-confirm"
           >
-            Approve and return to page
+            {chainKnown ? 'Sign' : WAITING_FOR_CHAIN}
           </Button>
+          <TextLink
+            label="Reject"
+            onClick={handleReject}
+            dataTestId="review-decline"
+          />
         </div>
+      </div>
 
-        {isModalOpen && (
-          <PopUp setOpen={setIsModalOpen}>
-            <div className="modal-content">
-              {hasPasskey && !usePasswordEntry ? (
-                <>
-                  <Button
-                    onClickHandle={() =>
-                      handleModalSubmit({ usePasskey: true })
-                    }
-                    extraStyleClasses={extraButtonStyles}
-                    disabled={isSigning || (hasIntent && !intentAcknowledged)}
-                  >
-                    Confirm with passkey
-                  </Button>
-                  <Button
-                    onClickHandle={() => setPasswordEntry(true)}
-                    extraStyleClasses={extraButtonStyles}
-                    alternate
-                  >
-                    Use password instead
-                  </Button>
-                  {isHTLCClaim && (
-                    <>
-                      <div className="htlc-secret-input">
-                        <label>HTLC Secret:</label>
-                        <TextField
-                          value={secret}
-                          onChangeHandle={secretChangeHandler}
-                          placeholder="Enter htlc secret in hex format (64 characters)"
-                          autoFocus
-                        />
-                        {secretError && (
-                          <div className="secret-error">{secretError}</div>
-                        )}
-                      </div>
-                    </>
-                  )}
-                  {hasIntent && (
-                    <label className="intent-ack">
-                      <input
-                        type="checkbox"
-                        checked={intentAcknowledged}
-                        onChange={(e) =>
-                          setIntentAcknowledged(e.target.checked)
-                        }
-                      />
-                      <span>
-                        I reviewed the attached intent data above and approve
-                        signing it.
-                      </span>
-                    </label>
-                  )}
-                  {signError && <div className="sign-error">{signError}</div>}
-                </>
-              ) : (
-                <>
-                  <TextField
-                    label="Re-enter your Password"
-                    password
-                    value={password}
-                    onChangeHandle={passwordChangeHandler}
-                    placeHolder="Enter your password"
-                    autoFocus
-                  />
-                  {isHTLCClaim && (
-                    <>
-                      <div className="htlc-secret-input">
-                        <label>HTLC Secret:</label>
-                        <TextField
-                          value={secret}
-                          onChangeHandle={secretChangeHandler}
-                          placeholder="Enter htlc secret in hex format (64 characters)"
-                          autoFocus
-                        />
-                        {secretError && (
-                          <div className="secret-error">{secretError}</div>
-                        )}
-                      </div>
-                    </>
-                  )}
-                  {hasIntent && (
-                    <label className="intent-ack">
-                      <input
-                        type="checkbox"
-                        checked={intentAcknowledged}
-                        onChange={(e) =>
-                          setIntentAcknowledged(e.target.checked)
-                        }
-                      />
-                      <span>
-                        I reviewed the attached intent data above and approve
-                        signing it.
-                      </span>
-                    </label>
-                  )}
-                  {signError && <div className="sign-error">{signError}</div>}
-                  <div className="modal-buttons">
-                    <Button
-                      onClickHandle={() => {
-                        setPassword('')
-                        setSecret('')
-                        setIntentAcknowledged(false)
-                        setIsModalOpen(false)
-                      }}
-                      extraStyleClasses={extraButtonStyles}
-                      alternate
-                    >
-                      Cancel
-                    </Button>
-                    <Button
-                      onClickHandle={() => handleModalSubmit()}
-                      extraStyleClasses={extraButtonStyles}
-                      disabled={
-                        isSigning ||
-                        !password ||
-                        (hasIntent && !intentAcknowledged)
-                      }
-                    >
-                      {isSigning ? 'Signing…' : 'Approve'}
-                    </Button>
-                  </div>
-                </>
+      <BeSheet
+        open={isModalOpen}
+        onClose={isSigning ? () => {} : closeSheet}
+        title={
+          passkeyMode
+            ? 'Confirm with this device'
+            : 'Confirm with your password'
+        }
+      >
+        <div
+          className={styles.sheet}
+          data-testid="sign-password-sheet"
+        >
+          {passkeyMode ? (
+            <p className={styles.passkeyHint}>
+              Confirm with this device (biometrics or screen lock).
+            </p>
+          ) : (
+            <Input
+              password
+              value={password}
+              onChangeHandle={(event) =>
+                passwordChangeHandler(event.target.value)
+              }
+              placeholder="Enter your password"
+              validity={signError ? 'invalid' : null}
+              focus
+            />
+          )}
+
+          {isHTLCClaim && (
+            <div className={styles.field}>
+              <label
+                className={styles.fieldLabel}
+                htmlFor="htlc-secret-input"
+              >
+                HTLC secret
+              </label>
+              <Input
+                id="htlc-secret-input"
+                value={secret}
+                onChangeHandle={(event) =>
+                  secretChangeHandler(event.target.value)
+                }
+                placeholder="64 hex characters"
+                validity={secretError ? 'invalid' : null}
+              />
+              {secretError && (
+                <span
+                  className={styles.fieldError}
+                  role="alert"
+                >
+                  {secretError}
+                </span>
               )}
             </div>
-          </PopUp>
-        )}
-      </div>
+          )}
+
+          {hasIntent && (
+            <label className={styles.ack}>
+              <input
+                type="checkbox"
+                checked={intentAcknowledged}
+                onChange={(event) =>
+                  setIntentAcknowledged(event.target.checked)
+                }
+              />
+              <span>I have read the intent, and agree to sign it</span>
+            </label>
+          )}
+
+          {signError && (
+            <p
+              className={styles.error}
+              role="alert"
+              data-testid="review-error"
+            >
+              {signError}
+            </p>
+          )}
+
+          {passkeyMode && (
+            <TextLink
+              label="Use password instead"
+              onClick={() => setPasswordEntry(true)}
+              dataTestId="use-password"
+            />
+          )}
+
+          <div className={styles.modalButtons}>
+            <Button
+              onClickHandle={closeSheet}
+              extraStyleClasses={[styles.action]}
+              disabled={isSigning}
+              alternate
+            >
+              Cancel
+            </Button>
+            <Button
+              onClickHandle={() =>
+                handleModalSubmit({ usePasskey: passkeyMode })
+              }
+              extraStyleClasses={[styles.action]}
+              disabled={
+                isSigning ||
+                (!passkeyMode && !password) ||
+                (hasIntent && !intentAcknowledged)
+              }
+              dataTestId="review-send"
+            >
+              {isSigning ? 'Signing…' : 'Sign'}
+            </Button>
+          </div>
+        </div>
+      </BeSheet>
     </PageWrapper>
   )
 }

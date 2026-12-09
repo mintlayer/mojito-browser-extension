@@ -1,0 +1,33 @@
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: var(--mo-radius-pill);
+  font: var(--mo-text-tx-status);
+}
+
+.confirmed {
+  background: var(--mo-accent-soft);
+  color: var(--mo-accent);
+}
+
+.pending {
+  background: var(--mo-pending-bg);
+  color: var(--mo-pending-fg);
+}
+
+.spinner {
+  width: 13px;
+  height: 13px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

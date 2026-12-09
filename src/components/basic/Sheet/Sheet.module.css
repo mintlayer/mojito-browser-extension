@@ -39,3 +39,7 @@
     transform: translateY(0);
   }
 }
+
+.panel:focus {
+  outline: none;
+}

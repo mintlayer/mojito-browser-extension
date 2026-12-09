@@ -5,7 +5,6 @@ import { useNavigate } from 'react-router'
 import {
   AccountHeader,
   BalanceSummary,
-  BeSheet,
   PopUp,
   AddWallet,
   TxRow,
@@ -18,14 +17,13 @@ import { Account as AccountEntity } from '@Entities'
 import {
   useExchangeRates,
   useBtcWalletInfo,
+  useHiddenBalances,
   useMlWalletInfo,
   useOneDayAgoExchangeRates,
   useTokenPrices,
 } from '@Hooks'
-import useOneDayAgoHist from 'src/hooks/UseOneDayAgoHist/useOneDayAgoHist'
 import { NumbersHelper, ObjectHelpers, BTC, Transactions } from '@Helpers'
 import { PriceFeed } from '@APIs'
-import { LocalStorageService } from '@Storage'
 import { avatarVariantOf } from '../../components/basic/WalletAvatar/WalletAvatar'
 
 import {
@@ -35,7 +33,7 @@ import {
   PageWrapper,
   TabSwitch,
 } from '@BasicComponents'
-const { adaptDesignTx, resolveTxSymbol } = Transactions
+const { activityOf, transactionPath } = Transactions
 
 import { AppInfo } from '@Constants'
 
@@ -48,18 +46,9 @@ const DashboardPage = () => {
   const { networkType } = useContext(SettingsContext)
 
   const [openConnectConfirmation, setOpenConnectConfirmation] = useState(false)
-  // The Send quick action no longer hardcodes the ML flow —
-  // it opens a chain chooser (Bitcoin send uses its own BTC flow).
-  const [sendChainSheetOpen, setSendChainSheetOpen] = useState(false)
   const [allowClosing, setAllowClosing] = useState(true)
   const [account, setAccount] = useState(null)
-  const [hideBalance, setHideBalanceState] = useState(
-    () => !!LocalStorageService.getItem(AppInfo.HIDE_BALANCES_KEY),
-  )
-  const setHideBalance = (hidden) => {
-    LocalStorageService.setItem(AppInfo.HIDE_BALANCES_KEY, hidden)
-    setHideBalanceState(hidden)
-  }
+  const { hidden: hideBalance, setHidden: setHideBalance } = useHiddenBalances()
   const [tab, setTab] = useState('assets')
 
   const [connectedWalletType, setConnectedWalletType] = useState('')
@@ -83,8 +72,6 @@ const DashboardPage = () => {
     useOneDayAgoExchangeRates('btc', 'usd')
   const { yesterdayExchangeRate: mlYesterdayExchangeRate } =
     useOneDayAgoExchangeRates('ml', 'usd')
-  const { historyRates: btcHistoryRates } = useOneDayAgoHist('btc', 'usd')
-  const { historyRates: mlHistoryrates } = useOneDayAgoHist('ml', 'usd')
   const { tokenPrices } = useTokenPrices()
 
   // USD price for an on-chain token ticker (e.g. mlUSDT), or undefined when
@@ -142,7 +129,6 @@ const DashboardPage = () => {
       balance,
       exchangeRate,
       change24h,
-      historyRates,
       network,
       id,
       fetchingBalances,
@@ -155,7 +141,6 @@ const DashboardPage = () => {
         balance: NumbersHelper.floatStringToNumber(balance),
         exchangeRate,
         change24h,
-        historyRates,
         network,
         fetchingBalances,
         disabled,
@@ -181,7 +166,6 @@ const DashboardPage = () => {
         // omits change24h, which keeps AssetRow's pill hidden instead of
         // showing a misleading 0.00%.
         change24h: undefined,
-        historyRates: [],
         network: 'mintlayer',
         fetchingBalances,
         disabled: false,
@@ -206,7 +190,6 @@ const DashboardPage = () => {
         btcBalance,
         btcExchangeRate,
         change24h,
-        btcHistoryRates,
         'bitcoin',
         'Bitcoin',
         btcFetchingBalances,
@@ -234,7 +217,6 @@ const DashboardPage = () => {
         mlBalance,
         mlExchangeRate,
         change24h,
-        mlHistoryrates,
         'mintlayer',
         'Mintlayer',
         mlFetchingBalances,
@@ -325,24 +307,19 @@ const DashboardPage = () => {
 
   // Activity: BTC + ML coin + token transactions (token tickers resolved
   // from the wallet's token data), newest first.
-  const activityTxs = [
-    ...(btcTransactions || []).map((t) => ({
-      ...adaptDesignTx(t, 'BTC', 'Bitcoin'),
-      _seq: t.date || 0,
-    })),
-    ...(mlAllTransactions || []).map((t) => ({
-      ...adaptDesignTx(
-        t,
-        resolveTxSymbol(t, tokenBalances, tokenMap),
-        'Mintlayer',
-      ),
-      _seq: t.date || 0,
-    })),
-  ]
-    .sort((a, b) => b._seq - a._seq)
-    .slice(0, RECENT_ACTIVITY_LIMIT)
+  const activityTxs = activityOf({
+    btc: btcTransactions,
+    ml: mlAllTransactions,
+    tokenBalances,
+    tokenMap,
+  }).slice(0, RECENT_ACTIVITY_LIMIT)
 
   const isTestnet = networkType === AppInfo.NETWORK_TYPES.TESTNET
+
+  const openOf = (t) => {
+    const path = transactionPath(t)
+    return path ? () => navigate(path) : undefined
+  }
 
   const tokenAssets = realTokens.map((c) => ({
     id: c.id,
@@ -404,7 +381,7 @@ const DashboardPage = () => {
               icon="arrow_up"
               label="Send"
               variant="filled"
-              onClick={() => setSendChainSheetOpen(true)}
+              onClick={() => navigate('/send')}
               dataTestId="quick-send"
             />
             <ActionTile
@@ -487,7 +464,7 @@ const DashboardPage = () => {
                 activityTxs.map((t, i) => (
                   <TxRow
                     key={i}
-                    t={{ ...t, hidden: hideBalance }}
+                    t={{ ...t, hidden: hideBalance, onClick: openOf(t) }}
                   />
                 ))
               ) : (
@@ -526,34 +503,6 @@ const DashboardPage = () => {
           </PopUp>
         )}
       </div>
-      <BeSheet
-        open={sendChainSheetOpen}
-        onClose={() => setSendChainSheetOpen(false)}
-        title="Send"
-      >
-        <div className={styles.sendChainOptions}>
-          <button
-            className={styles.sendChainOption}
-            onClick={() => {
-              setSendChainSheetOpen(false)
-              navigate('/wallet/Mintlayer/send-ml-transaction')
-            }}
-          >
-            <span className={styles.sendChainName}>Mintlayer</span>
-            <span className={styles.sendChainHint}>ML and tokens</span>
-          </button>
-          <button
-            className={styles.sendChainOption}
-            onClick={() => {
-              setSendChainSheetOpen(false)
-              navigate('/wallet/Bitcoin/send-btc-transaction')
-            }}
-          >
-            <span className={styles.sendChainName}>Bitcoin</span>
-            <span className={styles.sendChainHint}>BTC</span>
-          </button>
-        </div>
-      </BeSheet>
     </PageWrapper>
   )
 }

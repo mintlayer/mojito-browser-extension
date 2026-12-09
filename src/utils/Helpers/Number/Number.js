@@ -1,11 +1,4 @@
 import * as AppInfo from '../../Constants/AppInfo/AppInfoCore'
-const INTEGER_LENGHT_THRESHOLD = 2
-const SAFE_INTEGER_LENGTH =
-  Number.MAX_SAFE_INTEGER.toString().length - INTEGER_LENGHT_THRESHOLD
-
-const getSafeIntegerPart = (integer) =>
-  integer.toString().substring(0, SAFE_INTEGER_LENGTH)
-
 const floatStringToNumber = (value = '') => {
   const parsedValue = value
     .toString()
@@ -25,13 +18,4 @@ const getDecimalNumber = (value) => {
   return num.toPrecision(significantDigits)
 }
 
-const isInteger = (number) => Number.isInteger(number)
-
-export {
-  getSafeIntegerPart,
-  SAFE_INTEGER_LENGTH,
-  floatStringToNumber,
-  getNumber,
-  getDecimalNumber,
-  isInteger,
-}
+export { floatStringToNumber, getNumber, getDecimalNumber }

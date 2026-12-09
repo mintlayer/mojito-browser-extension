@@ -1,0 +1,32 @@
+.layer {
+  position: absolute;
+  right: 0;
+  bottom: 112px;
+  left: 0;
+  z-index: 70;
+  display: flex;
+  justify-content: center;
+  padding: 0 24px;
+  pointer-events: none;
+}
+
+.pill {
+  padding: 11px 18px;
+  border-radius: var(--mo-radius-pill);
+  background: var(--mo-ink-900);
+  font: var(--mo-text-toast);
+  color: var(--mo-surface);
+  text-align: center;
+  animation: toast-in 220ms ease-out both;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

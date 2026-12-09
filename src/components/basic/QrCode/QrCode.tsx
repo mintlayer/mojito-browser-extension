@@ -6,13 +6,10 @@ interface QrCodeProps {
   size?: number
 }
 
-// Real QR code on a white padded tile so scanners can read the payload
-// against the dark UI.
 const QrCode = ({ value, size = 168 }: QrCodeProps) => {
   return (
     <div
       className={styles.tile}
-      style={{ padding: size * 0.06 }}
       data-testid="qr-code"
     >
       <QRCode

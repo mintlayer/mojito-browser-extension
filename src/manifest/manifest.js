@@ -23,6 +23,19 @@ const rootDir = process.cwd()
 // CSP directives carry single-quoted keywords; building them keeps
 // prettier and the eslint quotes rule from fighting over the enclosing
 // quote style of a long literal.
+const DAPP_PAGES = ['https://*/*', 'http://localhost/*', 'http://127.0.0.1/*']
+
+const DAPP_CONTENT_SCRIPTS = [
+  {
+    run_at: 'document_start',
+    all_frames: false,
+    matches: DAPP_PAGES,
+    js: ['explorer-content.js'],
+  },
+]
+
+const DAPP_RESOURCES = [{ resources: ['mojito.js'], matches: DAPP_PAGES }]
+
 const quoted = (value) => `'${value}'`
 const extensionCsp = (dev) => {
   const styleSources = dev
@@ -98,25 +111,8 @@ export const buildManifest = ({ browser, version, dev = false }) => {
             'https://price-feed-api.mintlayer.org/*',
             'https://rates-api.mintlayer.org/*',
           ],
-          content_scripts: [
-            {
-              run_at: 'document_start',
-              all_frames: true,
-              matches: [
-                '*://localhost/*',
-                '*://explorer.mintlayer.org/*',
-                '*://lovelace.explorer.mintlayer.org/*',
-                '*://blockexplorer-staging.mintlayer.org/*',
-              ],
-              js: ['explorer-content.js'],
-            },
-          ],
-          web_accessible_resources: [
-            {
-              resources: ['mojito.js'],
-              matches: ['*://localhost/*', '*://*.mintlayer.org/*'],
-            },
-          ],
+          content_scripts: DAPP_CONTENT_SCRIPTS,
+          web_accessible_resources: DAPP_RESOURCES,
           commands: {
             _execute_action: {
               suggested_key: {
@@ -141,31 +137,8 @@ export const buildManifest = ({ browser, version, dev = false }) => {
             'https://price-feed-api.mintlayer.org/*',
             'https://rates-api.mintlayer.org/*',
           ],
-          content_scripts: [
-            {
-              run_at: 'document_start',
-              all_frames: false,
-              matches: [
-                'https://*/*',
-                'http://localhost/*',
-                'http://127.0.0.1/*',
-                'https://explorer.mintlayer.org/*',
-                'https://lovelace.explorer.mintlayer.org/*',
-                'https://blockexplorer-staging.mintlayer.org/*',
-              ],
-              js: ['explorer-content.js'],
-            },
-          ],
-          web_accessible_resources: [
-            {
-              resources: ['mojito.js'],
-              matches: [
-                'https://*/*',
-                'http://localhost/*',
-                'http://127.0.0.1/*',
-              ],
-            },
-          ],
+          content_scripts: DAPP_CONTENT_SCRIPTS,
+          web_accessible_resources: DAPP_RESOURCES,
         }),
   }
 

@@ -1,160 +1,134 @@
-import { useCallback, useEffect, useContext, useState } from 'react'
-import { useNavigate, useParams } from 'react-router'
+import { useContext, useState } from 'react'
+import { Navigate, useParams } from 'react-router'
 
-import { SendMlTransaction } from '@ContainerComponents'
-import { VerticalGroup } from '@LayoutComponents'
-import { useExchangeRates, useMlWalletInfo } from '@Hooks'
-import { AccountContext, MintlayerContext, TransactionContext } from '@Contexts'
+import { AmountEntry, DelegationPill, StepScreen } from '@ComposedComponents'
+import { PageWrapper } from '@BasicComponents'
+import { useFeeQuote, useMlWalletInfo } from '@Hooks'
+import { AccountContext, MintlayerContext } from '@Contexts'
 import { AppInfo } from '@Constants'
+import { BuildError, Portfolio, Send, Staking } from '@Helpers'
 
-import './DelegationStake.css'
-import { Error, PageWrapper } from '@BasicComponents'
-import { Loading } from '@ComposedComponents'
+import styles from './DelegationStake.module.css'
+
+const STAKE_STEPS = 2
 
 const DelegationStakePage = () => {
   const { delegationId } = useParams()
-  const walletType = {
-    name: 'Mintlayer',
-    ticker: 'ML',
-    chain: 'mintlayer',
-  }
-  const transactionMode = AppInfo.ML_TRANSACTION_MODES.STAKING
   const { accountID } = useContext(AccountContext)
-  const { client } = useContext(MintlayerContext)
-  const [totalFeeCrypto, setTotalFeeCrypto] = useState(0)
-  const navigate = useNavigate()
-  const tokenName = 'ML'
-  const fiatName = 'USD'
-  const [transactionData] = useState({
-    fiatName,
-    tokenName,
+  const { client, mlDelegationList } = useContext(MintlayerContext)
+  const wallet = useMlWalletInfo()
+  const { balance, utxos } = wallet
+  const [entered, setEntered] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const [submitError, setSubmitError] = useState('')
+
+  const { ready, syncing } = Staking.readinessOf(wallet)
+
+  const build = () =>
+    client.buildTransaction({
+      type: 'DelegateStaking',
+      params: { delegation_id: delegationId, amount: Number(entered) },
+      opts: { withUTXO: utxos },
+    })
+
+  const quote = useFeeQuote({
+    enabled: ready && Boolean(client) && Number(entered) > 0,
+    request: `${delegationId}:${entered}:${utxos.length}`,
+    quote: build,
+    fallback: BuildError.FEE_FAILED,
   })
-  const goBackToWallet = () => {
-    setDelegationStep(1)
-    navigate('/staking')
-  }
-  const { setDelegationStep } = useContext(TransactionContext)
-  const [isFormValid, setFormValid] = useState(false)
-  const [transactionInformation, setTransactionInformation] = useState(null)
-  const [feeLoading, setFeeLoading] = useState(false)
-  const [feeError, setFeeError] = useState('')
-
-  const { exchangeRate } = useExchangeRates(tokenName, fiatName)
-  const {
-    balance: mlBalance,
-    utxos,
-    unusedAddresses,
-    fetchingBalances,
-    fetchingUtxos,
-  } = useMlWalletInfo()
-  const maxValueToken = mlBalance
-
-  const transaction_conditions =
-    utxos.length > 0 &&
-    mlBalance > 0 &&
-    unusedAddresses.change &&
-    unusedAddresses.receive
-
-  const loading = fetchingBalances || fetchingUtxos
-
-  const buildStakeTransaction = useCallback(
-    ({ amount, delegation_id }) =>
+  const reserve = useFeeQuote({
+    enabled: ready && Boolean(client),
+    request: `${delegationId}:${utxos.length}`,
+    quote: () =>
       client.buildTransaction({
         type: 'DelegateStaking',
-        params: { delegation_id, amount },
-        ...(utxos.length ? { opts: { withUTXO: utxos } } : {}),
+        params: { delegation_id: delegationId, amount: Send.SMALLEST_ML },
+        opts: { withUTXO: utxos, forceSpendUtxo: Send.coinUtxosOf(utxos) },
       }),
-    [client, utxos],
-  )
-
-  useEffect(() => {
-    const buildTransaction = async () => {
-      if (
-        transaction_conditions &&
-        delegationId &&
-        transactionInformation?.amount > 0
-      ) {
-        setFeeLoading(true)
-        setFeeError('')
-        try {
-          const transaction = await buildStakeTransaction({
-            amount: transactionInformation.amount,
-            delegation_id: transactionInformation.to,
-          })
-          setTotalFeeCrypto(transaction.JSONRepresentation.fee.decimal)
-        } catch (e) {
-          console.error('Failed to calculate staking fee:', e)
-          setTotalFeeCrypto(0)
-          setFeeError(e.message || 'Fee calculation failed')
-        } finally {
-          setFeeLoading(false)
-        }
-      }
-    }
-    buildTransaction()
-  }, [
-    transaction_conditions,
-    transactionInformation,
-    buildStakeTransaction,
-    unusedAddresses,
-    delegationId,
-  ])
-
-  useEffect(() => {
-    if (!accountID) {
-      navigate('/dashboard')
-    }
-  }, [accountID, navigate])
+    fallback: BuildError.FEE_FAILED,
+  })
 
   if (!accountID) {
-    return null
+    return (
+      <Navigate
+        to="/dashboard"
+        replace
+      />
+    )
   }
 
-  const createTransaction = async (transactionInfo) => {
-    setTransactionInformation(transactionInfo)
-  }
+  const check = Send.checkAmount({
+    amount: entered,
+    balance,
+    fee: quote.fee ?? 0,
+    feeBalance: balance,
+    symbol: 'ML',
+    feeSymbol: 'ML',
+    feeFromBalance: true,
+  })
+  const notice =
+    !ready && !syncing
+      ? Staking.NOT_READY
+      : check.message || quote.error || submitError
+  const canReview =
+    ready && check.valid && quote.fee !== null && !quote.loading && !submitting
 
-  const confirmMlTransaction = async () => {
-    const transaction = await buildStakeTransaction({
-      amount: transactionInformation.amount,
-      delegation_id: transactionInformation.to,
-    })
-    const result = await client.signTransaction(transaction)
-    return result
+  const review = async () => {
+    setSubmitting(true)
+    setSubmitError('')
+    try {
+      await client.signTransaction(await build())
+    } catch (error) {
+      setSubmitError(BuildError.messageOf(error, BuildError.FEE_FAILED))
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
-    <PageWrapper>
-      <div className="page">
-        <VerticalGroup>
-          {loading ? (
-            <div className="page-loading">
-              <Loading />
-            </div>
-          ) : (
-            <></>
-          )}
-          <SendMlTransaction
-            totalFeeCrypto={totalFeeCrypto}
-            feeLoading={feeLoading}
-            feeError={feeError}
-            transactionData={transactionData}
-            exchangeRate={exchangeRate}
-            maxValueInToken={maxValueToken}
-            onSendTransaction={createTransaction}
-            setFormValidity={setFormValid}
-            isFormValid={transaction_conditions && isFormValid}
-            confirmTransaction={confirmMlTransaction}
-            goBackToWallet={goBackToWallet}
-            preEnterAddress={delegationId}
-            transactionMode={transactionMode}
-            walletType={walletType}
-          />
-          {!transaction_conditions && (
-            <Error error="Insufficient funds for the fee. Please wait for the wallet to sync or add coins to the wallet." />
-          )}
-        </VerticalGroup>
-      </div>
+    <PageWrapper className={styles.pageWrapper}>
+      <StepScreen
+        total={STAKE_STEPS}
+        current={1}
+        title="Delegate"
+        actionLabel={submitting ? 'Preparing…' : 'Review'}
+        actionDisabled={!canReview}
+        onSubmit={review}
+        dataTestId="stake-step"
+      >
+        <DelegationPill
+          poolId={
+            mlDelegationList?.find(
+              (delegation) => delegation.delegation_id === delegationId,
+            )?.pool_id
+          }
+          delegationId={delegationId}
+          dataTestId="stake-target"
+        />
+
+        <AmountEntry
+          value={entered}
+          unit="ML"
+          decimals={AppInfo.ML_DECIMALS}
+          onChange={setEntered}
+          testIdPrefix="stake"
+          available={Portfolio.formatQuantity(balance, 4, 'ML')}
+          onMax={() =>
+            setEntered(
+              Send.maxAmount({
+                balance,
+                fee: reserve.fee,
+                decimals: AppInfo.ML_DECIMALS,
+                feeIncluded: true,
+              }),
+            )
+          }
+          maxDisabled={reserve.fee === null}
+          fee={Send.feeText({ ...quote, symbol: 'ML' })}
+          notice={notice}
+        />
+      </StepScreen>
     </PageWrapper>
   )
 }

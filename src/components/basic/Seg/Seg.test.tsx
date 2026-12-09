@@ -27,9 +27,15 @@ test('renders all options', () => {
 })
 
 test('marks the active option', () => {
-  const { container } = setup('BTC')
-  const active = container.querySelector('button[class*="on"]')
-  expect(active).toHaveTextContent('BTC')
+  setup('BTC')
+  expect(screen.getByRole('button', { name: 'BTC' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  )
 })
 
 test('calls onChange with the clicked value', () => {

@@ -1,14 +1,10 @@
-import { Electrum } from '@APIs'
 import * as bitcoin from 'bitcoinjs-lib'
 import * as AppInfo from '../../Constants/AppInfo/AppInfoCore'
 import { LocalStorageService } from '@Storage'
 import Decimal from 'decimal.js'
 import { floatStringToNumber } from '../Number/Number'
 
-const AVERAGE_MIN_PER_BLOCK = 15
 const SATOSHI_BTC_CONVERSION_FACTOR = 100000000
-const MAX_BTC = 21000000
-const MAX_BTC_IN_SATOSHIS = MAX_BTC * SATOSHI_BTC_CONVERSION_FACTOR
 
 const blockLevels = {
   25: 'LOW',
@@ -56,14 +52,6 @@ const calculateBalanceFromUtxoList = (list) => {
   )
 }
 
-const getConfirmationsAmount = async (transaction) => {
-  if (!transaction) throw new Error('No transaction to check confirmations.')
-  if (!transaction.blockHeight) return Promise.resolve(0)
-
-  const lastBlockHeight = await Electrum.getLastBlockHeight()
-  return lastBlockHeight - transaction.blockHeight + 1
-}
-
 const getParsedTransactions = (rawTransactions, myAddresses) => {
   const mySet = new Set(
     Array.isArray(myAddresses) ? myAddresses : [myAddresses].filter(Boolean),
@@ -103,11 +91,21 @@ const getParsedTransactions = (rawTransactions, myAddresses) => {
       changeSats = toMeSats
     }
 
+    const others = outputs.filter((o) => !isMineOut(o))
+    const kind =
+      direction === 'in' ? 'received' : others.length ? 'sent' : 'self'
+    const counterparty =
+      (direction === 'in'
+        ? inputs[0]?.prevout?.scriptpubkey_address
+        : (others[0] || outputs[0])?.scriptpubkey_address) || null
+
     return {
       txid: tx.txid,
       date: tx.status?.block_time,
       blockHeight: tx.status?.block_height,
       direction,
+      kind,
+      counterparty,
       value: convertSatoshiToBtc(amountSats),
       change: convertSatoshiToBtc(changeSats),
       fee: convertSatoshiToBtc(feeSats),
@@ -433,7 +431,6 @@ export {
   calculateBalanceFromUtxoList,
   convertSatoshiToBtc,
   getParsedTransactions,
-  getConfirmationsAmount,
   convertBtcToSatoshi,
   getYesterdayFiatBalances,
   calculateBalances,
@@ -447,7 +444,4 @@ export {
   getBtcAddresses,
   getBtcAddressString,
   getBatchData,
-  AVERAGE_MIN_PER_BLOCK,
-  MAX_BTC_IN_SATOSHIS,
-  MAX_BTC,
 }

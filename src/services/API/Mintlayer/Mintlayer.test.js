@@ -1029,3 +1029,95 @@ describe('resolveNftImage', () => {
     }
   })
 })
+
+describe('getOrdersListByPair', () => {
+  const { getOrdersListByPair } = require('./Mintlayer.js')
+  const { EnvVars } = require('@Constants')
+  const defaultFetch = global.fetch
+  const PAIR = 'TML_tmltk1abc'
+  const page = (count, from) =>
+    Array.from({ length: count }, (_, index) => ({
+      order_id: `o${from + index}`,
+    }))
+
+  const answer = (pages) =>
+    jest.fn((url) => {
+      const offset = Number(new URL(url).searchParams.get('offset'))
+      return Promise.resolve({
+        ok: true,
+        text: async () => JSON.stringify(pages[offset / 100] ?? []),
+      })
+    })
+
+  afterEach(() => {
+    jest.restoreAllMocks()
+    global.fetch = defaultFetch
+    LocalStorageService.setItem('networkType', 'testnet')
+  })
+
+  test('reads every page of a pair until a short one', async () => {
+    LocalStorageService.setItem('networkType', 'testnet')
+    global.fetch = answer([page(100, 0), page(100, 100), page(3, 200)])
+
+    const orders = await getOrdersListByPair(PAIR)
+
+    expect(orders.map((order) => order.order_id)).toEqual(
+      page(203, 0).map((order) => order.order_id),
+    )
+    expect(global.fetch.mock.calls.map(([url]) => url)).toEqual(
+      [0, 100, 200].map(
+        (offset) =>
+          `${EnvVars.TESTNET_MINTLAYER_SERVERS[0]}/order/pair/${encodeURIComponent(PAIR)}?items=100&offset=${offset}`,
+      ),
+    )
+  })
+
+  test('keeps an order once when it moves to the next page', async () => {
+    global.fetch = answer([page(100, 0), [...page(1, 99), ...page(2, 100)]])
+
+    const orders = await getOrdersListByPair(PAIR)
+
+    expect(orders.map((order) => order.order_id)).toEqual(
+      page(102, 0).map((order) => order.order_id),
+    )
+  })
+
+  test('stops after ten full pages', async () => {
+    global.fetch = answer(
+      Array.from({ length: 12 }, (_, index) => page(100, index * 100)),
+    )
+
+    const orders = await getOrdersListByPair(PAIR)
+
+    expect(orders).toHaveLength(1000)
+    expect(global.fetch).toHaveBeenCalledTimes(10)
+  })
+
+  test('stops asking for pages once the caller gives up', async () => {
+    const controller = new AbortController()
+    global.fetch = jest.fn(() => {
+      controller.abort()
+      return Promise.resolve({
+        ok: true,
+        text: async () => JSON.stringify(page(100, 0)),
+      })
+    })
+
+    const orders = await getOrdersListByPair(PAIR, controller.signal)
+
+    expect(orders).toHaveLength(100)
+    expect(global.fetch).toHaveBeenCalledTimes(1)
+  })
+
+  test('passes a failure on', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {})
+    jest.spyOn(console, 'warn').mockImplementation(() => {})
+    global.fetch = jest.fn(() => Promise.reject(new Error('down')))
+
+    await expect(getOrdersListByPair(PAIR)).rejects.toThrow('down')
+    expect(console.error).toHaveBeenCalledWith(
+      `Failed to fetch orders for pair ${PAIR}:`,
+      expect.any(Error),
+    )
+  })
+})

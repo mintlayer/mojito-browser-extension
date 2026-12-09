@@ -9,7 +9,8 @@
 }
 
 .label,
-.labelHero {
+.labelHero,
+.labelChip {
   color: #fff;
   line-height: 1.1;
 }
@@ -20,6 +21,10 @@
 
 .labelHero {
   font: var(--mo-text-token-ticker-hero);
+}
+
+.labelChip {
+  font: 700 9.5px / normal var(--mo-font-display);
 }
 
 .mark {

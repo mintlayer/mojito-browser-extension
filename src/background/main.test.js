@@ -31,6 +31,7 @@ describe('background service worker', () => {
   let createdWindows
   let windowRemovedListeners
   let storageChangeListeners
+  let connectListeners
 
   const loadBackground = () => {
     // The WXT entrypoint wraps the original IIFE body in a factory; each
@@ -61,6 +62,7 @@ describe('background service worker', () => {
     createdWindows = []
     windowRemovedListeners = []
     storageChangeListeners = []
+    connectListeners = []
 
     global.browser = undefined
     global.chrome = {
@@ -70,6 +72,9 @@ describe('background service worker', () => {
         getManifest: () => ({ version: '1.6.1' }),
         onMessage: {
           addListener: (fn) => messageListeners.push(fn),
+        },
+        onConnect: {
+          addListener: (fn) => connectListeners.push(fn),
         },
         // self-healing sweep registers itself here on load
         onInstalled: { addListener: jest.fn() },
@@ -218,6 +223,52 @@ describe('background service worker', () => {
         message: expect.stringContaining('rejected'),
       })
     })
+
+    it.each([
+      [
+        'Transaction rejected',
+        { code: 'USER_REJECTED', message: 'Transaction rejected' },
+      ],
+      [
+        '',
+        {
+          code: 'USER_REJECTED',
+          message: 'User rejected the request in the wallet',
+        },
+      ],
+      [
+        { code: 'WRONG_NETWORK', message: 'Switch the wallet network' },
+        { code: 'WRONG_NETWORK', message: 'Switch the wallet network' },
+      ],
+      [
+        { message: 'no code given' },
+        {
+          code: 'USER_REJECTED',
+          message: 'User rejected the request in the wallet',
+        },
+      ],
+    ])(
+      'tells the site why it was turned down, with a code (%j)',
+      (error, answer) => {
+        const connect = dispatch(
+          { requestId: 'r3', method: 'connect', params: {} },
+          dappSender,
+        )
+        dispatch(
+          {
+            action: 'popupResponse',
+            method: 'connect_reject',
+            requestId: internalIdFor(700),
+            origin: 'https://bridge.example',
+            windowId: 700,
+            error,
+          },
+          extensionSender,
+        )
+
+        expect(connect.reply.current.error).toStrictEqual(answer)
+      },
+    )
 
     it('answers an already-connected site immediately, without a popup', () => {
       const connect = dispatch(
@@ -370,6 +421,38 @@ describe('background service worker', () => {
       })
     })
 
+    it('asks the user for a swap secret on behalf of a connected site', () => {
+      const { keptOpen } = dispatch(
+        { requestId: 'h1', method: 'requestSecretHash', params: {} },
+        dappSender,
+      )
+
+      expect(keptOpen).toBe(true)
+      expect(storageData['pendingRequest:701']).toMatchObject({
+        action: 'requestSecretHash',
+        network: 'testnet',
+        data: {},
+      })
+    })
+
+    it('asks the user to sign a challenge from a connected site', () => {
+      const { keptOpen } = dispatch(
+        {
+          requestId: 'c2',
+          method: 'signChallenge',
+          params: { message: 'hi' },
+        },
+        dappSender,
+      )
+
+      expect(keptOpen).toBe(true)
+      expect(storageData['pendingRequest:701']).toMatchObject({
+        action: 'signChallenge',
+        network: 'testnet',
+        data: { message: 'hi' },
+      })
+    })
+
     it('rejects with NOT_CONNECTED when the site never connected', () => {
       const { reply } = dispatch(
         { requestId: 's2', method: 'signTransaction', params: {} },
@@ -482,10 +565,10 @@ describe('background service worker', () => {
 
   describe('errors', () => {
     it('unknown methods get a machine-readable code', () => {
-      const { reply } = dispatch({ method: 'requestSecretHash' }, dappSender)
+      const { reply } = dispatch({ method: 'getXPub' }, dappSender)
       expect(reply.current.error).toMatchObject({
         code: 'UNSUPPORTED_METHOD',
-        message: expect.stringContaining('requestSecretHash'),
+        message: expect.stringContaining('getXPub'),
       })
     })
   })
@@ -1488,148 +1571,231 @@ describe('background service worker', () => {
   // events (manual logout and the 30-minute auto-lock expiry) with the
   // `walletLocked` action; the worker must then revoke ALL grants with the
   // same propagation as disconnectSite: durable deletion + tab broadcast.
-  describe('lock/logout revocation (walletLocked)', () => {
-    const otherDappSender = {
-      id: 'some-site',
-      origin: 'https://other.example',
-      url: 'https://other.example/page',
+  const otherDappSender = {
+    id: 'some-site',
+    origin: 'https://other.example',
+    url: 'https://other.example/page',
+  }
+
+  const connectOrigin = (sender, requestId, result = sessionData) => {
+    dispatch({ requestId, method: 'connect', params: {} }, sender)
+    const windowId = createdWindows[createdWindows.length - 1].id
+    dispatch(
+      {
+        action: 'popupResponse',
+        method: 'connect',
+        requestId: internalIdFor(windowId),
+        origin: sender.origin,
+        windowId,
+        result,
+      },
+      extensionSender,
+    )
+  }
+
+  const publish = (changes) => {
+    Object.assign(storageData, changes)
+    const event = Object.fromEntries(
+      Object.entries(changes).map(([key, value]) => [key, { newValue: value }]),
+    )
+    for (const listener of storageChangeListeners) listener(event, 'local')
+  }
+
+  const reboot = (stored) => {
+    messageListeners.length = 0
+    storageChangeListeners.length = 0
+    windowRemovedListeners.length = 0
+    connectListeners.length = 0
+    createdWindows.length = 0
+    global.chrome.tabs.sendMessage.mockClear()
+    for (const [key, value] of Object.entries(stored)) {
+      if (value === undefined) delete storageData[key]
+      else storageData[key] = value
     }
+    loadBackground()
+  }
 
-    const connectOrigin = (sender, requestId) => {
-      dispatch({ requestId, method: 'connect', params: {} }, sender)
-      // the approval is keyed by the window the connect opened for it
-      const windowId = createdWindows[createdWindows.length - 1].id
-      dispatch(
-        {
-          action: 'popupResponse',
-          method: 'connect',
-          requestId: internalIdFor(windowId),
-          origin: sender.origin,
-          windowId,
-          result: sessionData,
-        },
-        extensionSender,
-      )
-    }
+  const revokedBroadcast = (origin) =>
+    expect(global.chrome.tabs.sendMessage).toHaveBeenCalledWith(
+      1,
+      { type: 'MOJITO_SESSION_REVOKED', origin },
+      expect.any(Function),
+    )
 
-    it('revokes every grant and broadcasts MOJITO_SESSION_REVOKED for each origin', () => {
+  const flushMicrotasks = async () => {
+    await Promise.resolve()
+    await Promise.resolve()
+    await Promise.resolve()
+  }
+
+  describe('wallet lock', () => {
+    it('locking the wallet revokes nothing: a connected site is still answered', () => {
       connectOrigin(dappSender, 'r1')
-      connectOrigin(otherDappSender, 'r2')
-      expect(Object.keys(storageData.connectedSites)).toHaveLength(2)
 
-      const { reply } = dispatch({ action: 'walletLocked' }, extensionSender)
+      const locked = dispatch({ action: 'walletLocked' }, extensionSender)
 
-      expect(reply.current.result).toEqual({ revoked: 2 })
-      // durably gone, not just dropped from memory
-      expect(storageData.connectedSites).toEqual({})
-      // every tab is notified for EVERY revoked origin, so no page keeps
-      // acting on a dead grant after the user locked the wallet
-      expect(global.chrome.tabs.sendMessage).toHaveBeenCalledTimes(4)
-      expect(global.chrome.tabs.sendMessage).toHaveBeenCalledWith(
-        1,
-        { type: 'MOJITO_SESSION_REVOKED', origin: 'https://bridge.example' },
-        expect.any(Function),
-      )
-      expect(global.chrome.tabs.sendMessage).toHaveBeenCalledWith(
-        2,
-        { type: 'MOJITO_SESSION_REVOKED', origin: 'https://bridge.example' },
-        expect.any(Function),
-      )
-      expect(global.chrome.tabs.sendMessage).toHaveBeenCalledWith(
-        1,
-        { type: 'MOJITO_SESSION_REVOKED', origin: 'https://other.example' },
-        expect.any(Function),
-      )
-      expect(global.chrome.tabs.sendMessage).toHaveBeenCalledWith(
-        2,
-        { type: 'MOJITO_SESSION_REVOKED', origin: 'https://other.example' },
-        expect.any(Function),
-      )
-    })
-
-    it('a locked wallet stops answering the dApp: checkConnection/getSession refuse and connect needs a fresh approval', () => {
-      connectOrigin(dappSender, 'r1')
-      dispatch({ action: 'walletLocked' }, extensionSender)
-      expect(global.chrome.tabs.sendMessage).toHaveBeenCalled()
-      global.chrome.tabs.sendMessage.mockClear()
-
-      const check = dispatch(
-        { requestId: 'c1', method: 'checkConnection', params: {} },
-        dappSender,
-      )
-      expect(check.reply.current).toEqual({
-        result: { isConnected: false },
-      })
-
-      const session = dispatch(
-        { requestId: 'g1', method: 'getSession', params: {} },
-        dappSender,
-      )
-      expect(session.reply.current).toEqual({ result: null })
-
-      // and a reconnect is NOT shortcut by the revoked grant: a fresh
-      // approval flow opens instead
-      global.chrome.tabs.sendMessage.mockClear()
-      const reconnect = dispatch(
-        { requestId: 'r3', method: 'connect', params: {} },
-        dappSender,
-      )
-      expect(reconnect.reply.current).toBeUndefined()
-      expect(reconnect.keptOpen).toBe(true)
-      expect(createdWindows).toHaveLength(2)
-      expect(storageData['pendingRequest:701']).toMatchObject({
-        action: 'connect',
-        origin: 'https://bridge.example',
-      })
-      // no revocation broadcast can be forged this way either
+      expect(locked.reply.current).toBeUndefined()
+      expect(locked.keptOpen).toBe(false)
+      expect(storageData.connectedSites['https://bridge.example']).toBeDefined()
+      expect(
+        dispatch({ method: 'getSession' }, dappSender).reply.current.result,
+      ).toMatchObject({ network: 'testnet' })
       expect(global.chrome.tabs.sendMessage).not.toHaveBeenCalled()
     })
 
-    it('ignores walletLocked forged from a web page sender (extension-page gate)', () => {
+    it.each([
+      ['no addresses by chain', {}],
+      ['no Mintlayer addresses', { addressesByChain: {} }],
+    ])('a connection approved with %s is not answered', (_case, addresses) => {
+      connectOrigin(dappSender, 'r1', {
+        address: sessionData.address,
+        network: 'testnet',
+        ...addresses,
+      })
+
+      expect(
+        dispatch({ method: 'checkConnection' }, dappSender).reply.current,
+      ).toEqual({ result: { isConnected: false } })
+    })
+
+    it('a request whose approval window cannot be created is cancelled', () => {
+      global.chrome.windows.create.mockImplementationOnce((opts, cb) => cb())
+
+      const connect = dispatch(
+        { requestId: 'r1', method: 'connect', params: {} },
+        dappSender,
+      )
+
+      expect(connect.reply.current).toEqual({
+        error: { code: 'REQUEST_CANCELLED', message: 'Request cancelled' },
+      })
+    })
+
+    it('forgets the lock keys earlier builds left in storage', () => {
+      const remove = jest.spyOn(global.chrome.storage.local, 'remove')
+
+      reboot({ walletLockAt: 1, grantsRevokedAt: 2 })
+
+      expect(remove).toHaveBeenCalledWith([
+        'pendingRequest',
+        'walletLockAt',
+        'grantsRevokedAt',
+      ])
+    })
+  })
+
+  describe('wallet deletion (accountDeleted)', () => {
+    const deleteWallet = (account = 'acc-1', sender = extensionSender) =>
+      dispatch({ action: 'accountDeleted', account }, sender)
+
+    it('revokes every grant of the deleted wallet and tells their tabs', () => {
+      publish({ walletAccount: 'acc-1' })
+      connectOrigin(dappSender, 'r1')
+      connectOrigin(otherDappSender, 'r2')
+
+      const { reply, keptOpen } = deleteWallet()
+
+      expect(keptOpen).toBe(true)
+      expect(reply.current.result).toEqual({ revoked: 2 })
+      expect(storageData.connectedSites).toEqual({})
+      expect(global.chrome.tabs.sendMessage).toHaveBeenCalledTimes(4)
+      revokedBroadcast('https://bridge.example')
+      revokedBroadcast('https://other.example')
+    })
+
+    it('keeps the grants of another wallet', () => {
+      publish({ walletAccount: 'acc-1' })
       connectOrigin(dappSender, 'r1')
 
-      const forged = dispatch({ action: 'walletLocked' }, dappSender)
+      const { reply } = deleteWallet('acc-2')
 
-      // no answer, no revocation, no broadcast: a website must never be
-      // able to revoke other sites' grants
-      expect(forged.reply.current).toBeUndefined()
-      expect(forged.keptOpen).toBe(false)
+      expect(reply.current.result).toEqual({ revoked: 0 })
       expect(storageData.connectedSites['https://bridge.example']).toBeDefined()
       expect(global.chrome.tabs.sendMessage).not.toHaveBeenCalled()
     })
 
-    it('answers revoked: 0 with no broadcast when nothing is connected', () => {
-      const { reply } = dispatch({ action: 'walletLocked' }, extensionSender)
+    it('revokes grants approved before any wallet was published', () => {
+      connectOrigin(dappSender, 'r1')
+      expect(storageData.connectedSites['https://bridge.example'].account).toBe(
+        null,
+      )
 
-      expect(reply.current.result).toEqual({ revoked: 0 })
-      expect(global.chrome.tabs.query).not.toHaveBeenCalled()
-      expect(global.chrome.tabs.sendMessage).not.toHaveBeenCalled()
+      expect(deleteWallet('acc-2').reply.current.result).toEqual({
+        revoked: 1,
+      })
     })
+
+    it('a deleted wallet’s sites are no longer answered and must ask again', () => {
+      connectOrigin(dappSender, 'r1')
+      deleteWallet()
+
+      expect(
+        dispatch({ method: 'checkConnection' }, dappSender).reply.current,
+      ).toEqual({ result: { isConnected: false } })
+      expect(
+        dispatch({ method: 'getSession' }, dappSender).reply.current,
+      ).toEqual({ result: null })
+      const reconnect = dispatch(
+        { requestId: 'r3', method: 'connect', params: {} },
+        dappSender,
+      )
+      expect(reconnect.keptOpen).toBe(true)
+      expect(
+        storageData[`pendingRequest:${createdWindows.at(-1).id}`],
+      ).toMatchObject({ action: 'connect', origin: 'https://bridge.example' })
+    })
+
+    it('ignores a deletion forged from a web page', () => {
+      connectOrigin(dappSender, 'r1')
+
+      const forged = deleteWallet('acc-1', dappSender)
+
+      expect(forged.reply.current).toBeUndefined()
+      expect(forged.keptOpen).toBe(false)
+      expect(storageData.connectedSites['https://bridge.example']).toBeDefined()
+    })
+
+    it('answers revoked: 0 with no broadcast when nothing is connected', () => {
+      const get = jest.spyOn(global.chrome.storage.local, 'get')
+
+      expect(deleteWallet().reply.current.result).toEqual({ revoked: 0 })
+      expect(global.chrome.tabs.query).not.toHaveBeenCalled()
+      expect(get).not.toHaveBeenCalled()
+    })
+
+    const failingWrites = ({
+      landFirst = false,
+      failFirstOnly = false,
+    } = {}) => {
+      let calls = 0
+      global.chrome.storage.local.set = (obj, cb) => {
+        calls += 1
+        if (landFirst)
+          Object.assign(storageData, JSON.parse(JSON.stringify(obj)))
+        if (!failFirstOnly || calls === 1) {
+          global.chrome.runtime.lastError = { message: 'quota exceeded' }
+        } else {
+          Object.assign(storageData, JSON.parse(JSON.stringify(obj)))
+        }
+        cb()
+        delete global.chrome.runtime.lastError
+      }
+      return () => calls
+    }
 
     it('answers failure only after the retried persist also fails', () => {
       jest.useFakeTimers()
       try {
         connectOrigin(dappSender, 'r1')
         const originalSet = global.chrome.storage.local.set
-        let setCalls = 0
-        global.chrome.storage.local.set = (obj, cb) => {
-          setCalls += 1
-          Object.assign(storageData, JSON.parse(JSON.stringify(obj)))
-          global.chrome.runtime.lastError = { message: 'quota exceeded' }
-          cb()
-          delete global.chrome.runtime.lastError
-        }
+        const calls = failingWrites({ landFirst: true })
 
-        const { reply } = dispatch({ action: 'walletLocked' }, extensionSender)
-
-        // first attempt failed: the answer waits for the retried write
+        const { reply } = deleteWallet()
         expect(reply.current).toBeUndefined()
         jest.advanceTimersByTime(250)
         global.chrome.storage.local.set = originalSet
 
-        // failed persistence must NOT be answered with success and must not
-        // claim revocation to the sites' tabs
-        expect(setCalls).toBe(2)
+        expect(calls()).toBe(2)
         expect(reply.current.error).toBe('quota exceeded')
         expect(global.chrome.tabs.sendMessage).not.toHaveBeenCalled()
       } finally {
@@ -1642,70 +1808,52 @@ describe('background service worker', () => {
       try {
         connectOrigin(dappSender, 'r1')
         const originalSet = global.chrome.storage.local.set
-        let setCalls = 0
-        global.chrome.storage.local.set = (obj, cb) => {
-          setCalls += 1
-          Object.assign(storageData, JSON.parse(JSON.stringify(obj)))
-          if (setCalls === 1) {
-            global.chrome.runtime.lastError = { message: 'quota exceeded' }
-          }
-          cb()
-          delete global.chrome.runtime.lastError
-        }
+        const calls = failingWrites({ failFirstOnly: true })
 
-        const { reply } = dispatch({ action: 'walletLocked' }, extensionSender)
+        const { reply } = deleteWallet()
         jest.advanceTimersByTime(250)
         global.chrome.storage.local.set = originalSet
 
-        expect(setCalls).toBe(2)
+        expect(calls()).toBe(2)
         expect(reply.current.result).toEqual({ revoked: 1 })
         expect(storageData.connectedSites).toEqual({})
-        expect(global.chrome.tabs.sendMessage).toHaveBeenCalledWith(
-          1,
-          { type: 'MOJITO_SESSION_REVOKED', origin: 'https://bridge.example' },
-          expect.any(Function),
-        )
+        revokedBroadcast('https://bridge.example')
       } finally {
         jest.useRealTimers()
       }
     })
 
-    it('a re-send after total persist failure re-attempts against storage (success is never faked)', () => {
+    const failBothWrites = () => {
+      connectOrigin(dappSender, 'r1')
+      const originalSet = global.chrome.storage.local.set
+      failingWrites()
+      const first = deleteWallet()
+      jest.advanceTimersByTime(250)
+      expect(first.reply.current.error).toBe('quota exceeded')
+      expect(storageData.connectedSites['https://bridge.example']).toBeDefined()
+      global.chrome.storage.local.set = originalSet
+    }
+
+    it('a re-send after total persist failure re-attempts against storage', () => {
       jest.useFakeTimers()
       try {
-        connectOrigin(dappSender, 'r1')
-        const originalSet = global.chrome.storage.local.set
-        // both write attempts fail WITHOUT landing: storage keeps the grant,
-        // the memory map is emptied — exactly the state a lost revocation
-        // leaves behind
-        global.chrome.storage.local.set = (obj, cb) => {
-          global.chrome.runtime.lastError = { message: 'quota exceeded' }
-          cb()
-          delete global.chrome.runtime.lastError
+        failBothWrites()
+        storageData.connectedSites['https://other.example'] = {
+          ...sessionData,
+          account: 'acc-2',
+          timestamp: 3,
         }
 
-        const first = dispatch({ action: 'walletLocked' }, extensionSender)
-        jest.advanceTimersByTime(250)
-        expect(first.reply.current.error).toBe('quota exceeded')
-        // durable snapshot still holds the grant; the memory map does not
-        expect(
-          storageData.connectedSites['https://bridge.example'],
-        ).toBeDefined()
+        const second = deleteWallet()
 
-        // worker recovers; the wallet re-sends (its reply was an error)
-        global.chrome.storage.local.set = originalSet
-        const second = dispatch({ action: 'walletLocked' }, extensionSender)
-
-        // NOT {revoked: 0}: the re-send re-attempted persistence against the
-        // durable snapshot and actually deleted the grants
         expect(second.reply.current).toEqual({ result: { revoked: 1 } })
         expect(storageData.connectedSites).toEqual({})
-        expect(global.chrome.tabs.sendMessage).toHaveBeenCalledWith(
+        revokedBroadcast('https://bridge.example')
+        expect(global.chrome.tabs.sendMessage).not.toHaveBeenCalledWith(
           1,
-          { type: 'MOJITO_SESSION_REVOKED', origin: 'https://bridge.example' },
+          { type: 'MOJITO_SESSION_REVOKED', origin: 'https://other.example' },
           expect.any(Function),
         )
-        expect(global.chrome.tabs.sendMessage).toHaveBeenCalledTimes(2)
       } finally {
         jest.useRealTimers()
       }
@@ -1714,35 +1862,15 @@ describe('background service worker', () => {
     it('a re-send answers the error when the durable re-read itself fails', () => {
       jest.useFakeTimers()
       try {
-        connectOrigin(dappSender, 'r1')
-        const originalSet = global.chrome.storage.local.set
-        global.chrome.storage.local.set = (obj, cb) => {
-          global.chrome.runtime.lastError = { message: 'quota exceeded' }
-          cb()
-          delete global.chrome.runtime.lastError
-        }
-        const first = dispatch({ action: 'walletLocked' }, extensionSender)
-        jest.advanceTimersByTime(250)
-        expect(first.reply.current.error).toBe('quota exceeded')
-        global.chrome.storage.local.set = originalSet
-
+        failBothWrites()
         const originalGet = global.chrome.storage.local.get
         global.chrome.storage.local.get = (keys, cb) => {
-          if (
-            Array.isArray(keys) &&
-            keys.length === 1 &&
-            keys[0] === 'connectedSites'
-          ) {
-            // the re-read that would recover the durable snapshot fails too
-            global.chrome.runtime.lastError = { message: 'storage unavailable' }
-            cb({})
-            delete global.chrome.runtime.lastError
-            return
-          }
-          originalGet(keys, cb)
+          global.chrome.runtime.lastError = { message: 'storage unavailable' }
+          cb({})
+          delete global.chrome.runtime.lastError
         }
 
-        const second = dispatch({ action: 'walletLocked' }, extensionSender)
+        const second = deleteWallet()
         global.chrome.storage.local.get = originalGet
 
         expect(second.reply.current.error).toBe('storage unavailable')
@@ -1755,25 +1883,20 @@ describe('background service worker', () => {
     it('a re-send clears the pending flag when the durable snapshot self-healed', () => {
       jest.useFakeTimers()
       try {
-        connectOrigin(dappSender, 'r1')
-        const originalSet = global.chrome.storage.local.set
-        global.chrome.storage.local.set = (obj, cb) => {
-          // fails WITHOUT landing; the durable copy is removed below by
-          // another writer (e.g. a network sweep persisting the same removal)
-          global.chrome.runtime.lastError = { message: 'quota exceeded' }
-          cb()
-          delete global.chrome.runtime.lastError
-        }
-        const first = dispatch({ action: 'walletLocked' }, extensionSender)
-        jest.advanceTimersByTime(250)
-        expect(first.reply.current.error).toBe('quota exceeded')
-        global.chrome.storage.local.set = originalSet
-
+        failBothWrites()
         delete storageData.connectedSites
+        const set = jest.spyOn(global.chrome.storage.local, 'set')
 
-        const second = dispatch({ action: 'walletLocked' }, extensionSender)
-        expect(second.reply.current).toEqual({ result: { revoked: 0 } })
+        expect(deleteWallet().reply.current).toEqual({
+          result: { revoked: 0 },
+        })
+        const get = jest.spyOn(global.chrome.storage.local, 'get')
+        expect(deleteWallet().reply.current).toEqual({
+          result: { revoked: 0 },
+        })
         expect(global.chrome.tabs.sendMessage).not.toHaveBeenCalled()
+        expect(set).not.toHaveBeenCalled()
+        expect(get).not.toHaveBeenCalled()
       } finally {
         jest.useRealTimers()
       }
@@ -1782,919 +1905,563 @@ describe('background service worker', () => {
     it('a re-send does not clobber a grant approved while the durable re-read was in flight', () => {
       jest.useFakeTimers()
       try {
-        connectOrigin(dappSender, 'r1')
-        const originalSet = global.chrome.storage.local.set
-        global.chrome.storage.local.set = (obj, cb) => {
-          global.chrome.runtime.lastError = { message: 'quota exceeded' }
-          cb()
-          delete global.chrome.runtime.lastError
-        }
-        const first = dispatch({ action: 'walletLocked' }, extensionSender)
-        jest.advanceTimersByTime(250)
-        expect(first.reply.current.error).toBe('quota exceeded')
-        global.chrome.storage.local.set = originalSet
-
-        // defer the durable re-read: while it is in flight, a SECOND site
-        // completes a fresh connect approval (its grant lands in storage)
+        failBothWrites()
         let resolveReRead
         const realGet = global.chrome.storage.local.get
         global.chrome.storage.local.get = (keys, cb) => {
-          if (
-            Array.isArray(keys) &&
-            keys.length === 1 &&
-            keys[0] === 'connectedSites'
-          ) {
-            resolveReRead = () =>
-              cb({
-                connectedSites: {
-                  // the STALE durable snapshot: only the pre-lock grant
-                  'https://bridge.example': { ...sessionData, timestamp: 1 },
-                },
-              })
-            return
-          }
-          realGet(keys, cb)
+          resolveReRead = () =>
+            cb({
+              connectedSites: {
+                'https://bridge.example': { ...sessionData, timestamp: 1 },
+              },
+            })
         }
-        const second = dispatch({ action: 'walletLocked' }, extensionSender)
+        const second = deleteWallet()
         expect(second.reply.current).toBeUndefined()
+        global.chrome.storage.local.get = realGet
 
-        const freshSender = {
-          id: 'some-site',
-          origin: 'https://fresh.example',
-          url: 'https://fresh.example/page',
-        }
-        dispatch(
-          { requestId: 'r2', method: 'connect', params: {} },
-          freshSender,
-        )
-        const freshWindowId = createdWindows.at(-1).id
-        dispatch(
-          {
-            action: 'popupResponse',
-            method: 'connect',
-            requestId: internalIdFor(freshWindowId),
-            origin: 'https://fresh.example',
-            windowId: freshWindowId,
-            result: sessionData,
-          },
-          extensionSender,
-        )
-        expect(
-          storageData.connectedSites['https://fresh.example'],
-        ).toBeDefined()
-
-        // the stale snapshot lands: the re-send must revoke the stale origin
-        // and persist the whole CURRENT map — the newer grant survives
-        // (rehydrating the snapshot used to erase it from memory AND storage)
+        connectOrigin(otherDappSender, 'r2')
         resolveReRead()
 
         expect(second.reply.current).toEqual({ result: { revoked: 1 } })
         expect(
-          storageData.connectedSites['https://fresh.example'],
+          storageData.connectedSites['https://other.example'],
         ).toBeDefined()
         expect(
           storageData.connectedSites['https://bridge.example'],
         ).toBeUndefined()
-        expect(global.chrome.tabs.sendMessage).toHaveBeenCalledWith(
-          1,
-          { type: 'MOJITO_SESSION_REVOKED', origin: 'https://bridge.example' },
-          expect.any(Function),
-        )
-        expect(global.chrome.tabs.sendMessage).toHaveBeenCalledTimes(2)
       } finally {
         jest.useRealTimers()
       }
     })
   })
 
-  // ── lock-mirror sweep (auto-lock with no wallet page open) ──
-  // The 30-minute auto-lock previously fired only when a LIVE wallet page
-  // re-checked its registry: with no page open, persisted grants kept
-  // answering checkConnection/getSession indefinitely — across worker AND
-  // browser restarts. The wallet now mirrors its lock clock to
-  // chrome.storage.local ('walletLockAt', stamped at every registry write:
-  // unlock, throttled activity refresh, pagehide, logout — never null while
-  // a session is live), and the worker sweeps grants whenever it observes
-  // an expired mirror: at boot, on the storage write, and on any inbound
-  // message.
-  describe('lock-mirror sweep (auto-lock with no wallet page open)', () => {
-    const expiredMirror = () => Date.now() - 31 * 60 * 1000
-    const freshMirror = () => Date.now() - 5 * 60 * 1000
+  describe('wallet accounts', () => {
+    it('a grant records the wallet that approved it, and a connected site is answered without it', () => {
+      publish({ walletAccount: 'acc-1' })
+      connectOrigin(dappSender, 'r1')
 
-    const connectAndApprove = () => {
-      dispatch({ requestId: 'r1', method: 'connect', params: {} }, dappSender)
-      dispatch(
-        {
-          action: 'popupResponse',
-          method: 'connect',
-          requestId: internalIdFor(700),
-          origin: 'https://bridge.example',
-          windowId: 700,
-          result: sessionData,
-        },
-        extensionSender,
-      )
-    }
+      const grant = storageData.connectedSites['https://bridge.example']
+      expect(grant.account).toBe('acc-1')
 
-    // boots a fresh worker on top of pre-seeded storage (the boot snapshot
-    // path: mirror + epoch + grants land while the worker was dead)
-    const bootWithMirror = (
-      walletLockAt,
-      sites = {},
-      grantsRevokedAt = null,
-    ) => {
-      messageListeners.length = 0
-      storageChangeListeners.length = 0
-      windowRemovedListeners.length = 0
-      createdWindows.length = 0
-      global.chrome.tabs.query.mockClear()
-      global.chrome.tabs.sendMessage.mockClear()
-      storageData.networkType = 'testnet'
-      storageData.connectedSites = sites
-      if (walletLockAt == null) delete storageData.walletLockAt
-      else storageData.walletLockAt = walletLockAt
-      if (grantsRevokedAt == null) delete storageData.grantsRevokedAt
-      else storageData.grantsRevokedAt = grantsRevokedAt
-      loadBackground()
-    }
-
-    // Boots a worker whose boot get is held open: the callback only lands
-    // when the test resolves it, so a live mirror write can interleave —
-    // the exact interleaving the adoption guard must survive. `sites` seeds
-    // the persisted grants (the stale snapshot typically mirrors them).
-    const bootWithDeferredSnapshot = (staleSnapshot, sites = {}) => {
-      let resolveBootGet
-      const realGet = global.chrome.storage.local.get
-      global.chrome.storage.local.get = (keys, cb) => {
-        // defer ONLY the boot read (its key trio is unique to the boot)
-        if (Array.isArray(keys) && keys.includes('walletLockAt')) {
-          resolveBootGet = () => cb(staleSnapshot)
-          return
-        }
-        realGet(keys, cb)
-      }
-      bootWithMirror(null, sites)
-      global.chrome.storage.local.get = realGet
-      return resolveBootGet
-    }
-
-    // The boot read and a live mirror write can interleave: storage.onChanged
-    // adopts a write while the boot get is still in flight, then the boot
-    // callback lands with the OLDER snapshot. The snapshot must never revert
-    // the adopted value: a stale null would lose the pagehide stamp for this
-    // worker's lifetime (grants answer a locked wallet until restart), and a
-    // stale expired value would false-sweep an unlocked wallet's live grants
-    // at boot.
-    it('a boot snapshot landing after an adopted stamp cannot revert it to null', () => {
-      jest.useFakeTimers()
-      try {
-        jest.setSystemTime(new Date('2026-01-01T00:00:00Z'))
-        const grant = {
-          'https://bridge.example': { ...sessionData, timestamp: 1 },
-        }
-        const resolveBootGet = bootWithDeferredSnapshot(
-          {
-            connectedSites: grant, // OLDER snapshot: read before the stamp
-            networkType: 'testnet',
-            walletLockAt: null,
-          },
-          grant,
-        )
-
-        // the pagehide stamp lands live while the boot get is in flight
-        const stampedAt = Date.now() - 5 * 60 * 1000
-        storageData.walletLockAt = stampedAt
-        for (const listener of storageChangeListeners) {
-          listener({ walletLockAt: { newValue: stampedAt } }, 'local')
-        }
-        // fresh mirror: nothing swept yet
-        expect(global.chrome.tabs.sendMessage).not.toHaveBeenCalled()
-
-        // 36 minutes pass with no wallet page open; then the stale (null)
-        // snapshot lands
-        jest.setSystemTime(new Date('2026-01-01T00:36:00Z'))
-        resolveBootGet()
-
-        // the ADOPTED stamp survives boot — it is expired by now, so the
-        // grants are swept exactly as if no boot read had been in flight
-        expect(storageData.connectedSites).toEqual({})
-        expect(global.chrome.tabs.sendMessage).toHaveBeenCalledWith(
-          1,
-          { type: 'MOJITO_SESSION_REVOKED', origin: 'https://bridge.example' },
-          expect.any(Function),
-        )
-        const check = dispatch(
-          { requestId: 'c1', method: 'checkConnection', params: {} },
-          dappSender,
-        )
-        expect(check.reply.current).toEqual({ result: { isConnected: false } })
-      } finally {
-        jest.useRealTimers()
-      }
-    })
-
-    it('a boot snapshot landing after an adopted clear cannot false-sweep an unlocked wallet', () => {
-      const grant = {
-        'https://bridge.example': { ...sessionData, timestamp: 1 },
-      }
-      const resolveBootGet = bootWithDeferredSnapshot(
-        {
-          connectedSites: grant, // OLDER snapshot: mirror stamped before the unlock
-          networkType: 'testnet',
-          walletLockAt: Date.now() - 40 * 60 * 1000,
-        },
-        grant,
-      )
-
-      // a legacy/pre-fix writer clears the mirror (the UI now stamps a
-      // NUMBER everywhere, but the worker must still adopt a null
-      // defensively) while the boot get is in flight
-      for (const listener of storageChangeListeners) {
-        listener({ walletLockAt: { newValue: null } }, 'local')
-      }
-      // adopted clear: nothing swept so far
-      expect(global.chrome.tabs.sendMessage).not.toHaveBeenCalled()
-
-      // then the stale (already-expired) snapshot lands
-      resolveBootGet()
-
-      // the adopted clear wins: the live grant keeps answering, no sweep
-      const session = dispatch(
-        { requestId: 'g1', method: 'getSession', params: {} },
+      const again = dispatch(
+        { requestId: 'r2', method: 'connect', params: {} },
         dappSender,
       )
-      expect(session.reply.current.result).toMatchObject({
-        network: 'testnet',
-      })
-      expect(storageData.connectedSites).toEqual(grant)
-      expect(global.chrome.tabs.sendMessage).not.toHaveBeenCalled()
-    })
-
-    it('a worker that boots with an expired lock mirror sweeps the grants', () => {
-      bootWithMirror(expiredMirror(), {
-        'https://bridge.example': { ...sessionData, timestamp: 1 },
-      })
-
-      // durably gone before any queued message could be answered
-      expect(storageData.connectedSites).toEqual({})
-      expect(global.chrome.tabs.sendMessage).toHaveBeenCalledWith(
-        1,
-        { type: 'MOJITO_SESSION_REVOKED', origin: 'https://bridge.example' },
-        expect.any(Function),
-      )
-      expect(global.chrome.tabs.sendMessage).toHaveBeenCalledWith(
-        2,
-        { type: 'MOJITO_SESSION_REVOKED', origin: 'https://bridge.example' },
-        expect.any(Function),
-      )
-    })
-
-    it('a fresh (unexpired) lock mirror never sweeps at boot', () => {
-      bootWithMirror(freshMirror(), {
-        'https://bridge.example': { ...sessionData, timestamp: 1 },
-      })
-
-      const session = dispatch(
-        { requestId: 'g1', method: 'getSession', params: {} },
-        dappSender,
-      )
-      expect(session.reply.current.result).toMatchObject({
-        network: 'testnet',
-      })
-      expect(global.chrome.tabs.sendMessage).not.toHaveBeenCalled()
-    })
-
-    it('no mirror at all never sweeps (wallet unlocked or never locked)', () => {
-      bootWithMirror(null, {
-        'https://bridge.example': { ...sessionData, timestamp: 1 },
-      })
-
-      const session = dispatch(
-        { requestId: 'g1', method: 'getSession', params: {} },
-        dappSender,
-      )
-      expect(session.reply.current.result).toMatchObject({
-        network: 'testnet',
-      })
-      expect(global.chrome.tabs.sendMessage).not.toHaveBeenCalled()
-    })
-
-    it('a hard-killed session ages its unlock stamp into a boot sweep (no pagehide ever fired)', () => {
-      // The scenario: unlock stamped the mirror with the fresh
-      // registry clock, then the browser was killed without any pagehide
-      // (crash/OOM/power loss) — hours later the worker restarts with the
-      // grant still persisted and the aged stamp as the only witness.
-      bootWithMirror(Date.now() - 2 * 60 * 60 * 1000, {
-        'https://bridge.example': { ...sessionData, timestamp: 1 },
-      })
-
-      // swept durably before any queued message could be answered
-      expect(storageData.connectedSites).toEqual({})
-      const check = dispatch(
-        { requestId: 'c1', method: 'checkConnection', params: {} },
-        dappSender,
-      )
-      expect(check.reply.current).toEqual({ result: { isConnected: false } })
-    })
-
-    it('a mirror an active session keeps ≤60s stale never false-sweeps (boot + message path)', () => {
-      // What an actively used session leaves behind: every throttled
-      // activity persist re-stamps the mirror, so the worst case staleness
-      // is one persist interval (ACTIVITY_PERSIST_INTERVAL_MS = 60s).
-      bootWithMirror(Date.now() - 55 * 1000, {
-        'https://bridge.example': { ...sessionData, timestamp: 1 },
-      })
-
-      // no sweep at boot — the grant still answers
-      const session = dispatch(
-        { requestId: 'g1', method: 'getSession', params: {} },
-        dappSender,
-      )
-      expect(session.reply.current.result).toMatchObject({
-        network: 'testnet',
-      })
-
-      // and no piggyback sweep on the message path either
-      const check = dispatch(
-        { requestId: 'c1', method: 'checkConnection', params: {} },
-        dappSender,
-      )
-      expect(check.reply.current).toEqual({ result: { isConnected: true } })
-      expect(global.chrome.tabs.sendMessage).not.toHaveBeenCalled()
-    })
-
-    it('a live worker sweeps when onChanged lands an expired lock mirror', () => {
-      bootWithMirror(null)
-      connectAndApprove()
-      expect(Object.keys(storageData.connectedSites)).toHaveLength(1)
-
-      const stale = expiredMirror()
-      storageData.walletLockAt = stale
-      for (const listener of storageChangeListeners) {
-        listener({ walletLockAt: { newValue: stale } }, 'local')
-      }
-
-      expect(storageData.connectedSites).toEqual({})
-      expect(global.chrome.tabs.sendMessage).toHaveBeenCalledWith(
-        1,
-        { type: 'MOJITO_SESSION_REVOKED', origin: 'https://bridge.example' },
-        expect.any(Function),
-      )
-    })
-
-    it('a fresh mirror landing through onChanged does not sweep', () => {
-      bootWithMirror(null)
-      connectAndApprove()
-
-      const fresh = freshMirror()
-      storageData.walletLockAt = fresh
-      for (const listener of storageChangeListeners) {
-        listener({ walletLockAt: { newValue: fresh } }, 'local')
-      }
-
-      const session = dispatch(
-        { requestId: 'g1', method: 'getSession', params: {} },
-        dappSender,
-      )
-      expect(session.reply.current.result).toMatchObject({
-        network: 'testnet',
-      })
-      expect(global.chrome.tabs.sendMessage).not.toHaveBeenCalled()
-    })
-
-    it('a live worker sweeps an expiry observed on the message path (piggyback)', () => {
-      jest.useFakeTimers()
-      try {
-        jest.setSystemTime(new Date('2026-01-01T00:00:00Z'))
-        bootWithMirror(Date.now() - 5 * 60 * 1000, {
-          'https://bridge.example': { ...sessionData, timestamp: 1 },
-        })
-
-        // still fresh: the session answers normally
-        const before = dispatch(
-          { requestId: 'g1', method: 'getSession', params: {} },
-          dappSender,
-        )
-        expect(before.reply.current.result).toMatchObject({
+      expect(again.reply.current).toEqual({
+        result: {
+          address: sessionData.address,
+          addressesByChain: sessionData.addressesByChain,
           network: 'testnet',
-        })
-
-        // 31 minutes pass with no wallet page open; the next message is
-        // exactly the moment a stale grant could be used
-        jest.setSystemTime(new Date('2026-01-01T00:31:00Z'))
-        const check = dispatch(
-          { requestId: 'c1', method: 'checkConnection', params: {} },
-          dappSender,
-        )
-
-        expect(check.reply.current).toEqual({ result: { isConnected: false } })
-        expect(storageData.connectedSites).toEqual({})
-        expect(global.chrome.tabs.sendMessage).toHaveBeenCalledWith(
-          1,
-          { type: 'MOJITO_SESSION_REVOKED', origin: 'https://bridge.example' },
-          expect.any(Function),
-        )
-      } finally {
-        jest.useRealTimers()
-      }
+          timestamp: grant.timestamp,
+        },
+      })
     })
 
-    // ── revocation epoch ('grantsRevokedAt') ──
-    // The lock mirror is re-stamped FRESH by every unlock — which in the
-    // lost-notify case (both walletLocked sends fail, the worker stays dead)
-    // erases the logout's already-expired stamp before the worker ever
-    // observes it: the worker then boots with a fresh mirror and the durable
-    // pre-logout grants, answering the session the logout destroyed for a
-    // whole fresh mirror TTL. Every lock therefore ALSO stamps a monotonic
-    // revocation epoch ('grantsRevokedAt') the unlock never touches, and the
-    // sweep (the same boot/write/piggyback paths as the mirror) deletes every
-    // grant approved at or before it: grant timestamps are set at approval
-    // time, so grants approved after the re-unlock legitimately survive, and
-    // absent epoch (legacy storage) means no epoch-based deletion at all —
-    // the mirror-expiry path keeps its pre-existing behavior.
-    describe('revocation epoch (grantsRevokedAt survives unlock re-stamps)', () => {
-      const epochAfterLogout = () => Date.now() - 10 * 60 * 1000
-      const freshUnlockMirror = () => Date.now() - 5 * 60 * 1000
+    it('unlocking another wallet revokes the grants of the previous one', () => {
+      publish({ walletAccount: 'acc-1' })
+      connectOrigin(dappSender, 'r1')
 
-      const landEpochWrite = (revokedAt) => {
-        storageData.grantsRevokedAt = revokedAt
-        for (const listener of storageChangeListeners) {
-          listener({ grantsRevokedAt: { newValue: revokedAt } }, 'local')
-        }
-      }
+      publish({ walletAccount: 'acc-2' })
 
-      const landMirrorWrite = (stampedAt) => {
-        storageData.walletLockAt = stampedAt
-        for (const listener of storageChangeListeners) {
-          listener({ walletLockAt: { newValue: stampedAt } }, 'local')
-        }
-      }
+      expect(storageData.connectedSites).toEqual({})
+      revokedBroadcast('https://bridge.example')
+      expect(
+        dispatch({ method: 'getSession' }, dappSender).reply.current,
+      ).toEqual({ result: null })
+    })
 
-      it('a lost-notify logout survives the re-unlock re-stamp: pre-logout grants swept at boot', () => {
-        // Timeline: grant approved 2h ago → logout 10 min ago stamped the
-        // epoch and an already-expired mirror, both walletLocked sends failed
-        // → re-unlock 5 min ago re-stamped the mirror FRESH (erasing the
-        // expired witness) → the worker only now wakes via an open dApp
-        // tab's checkConnection poll.
-        bootWithMirror(
-          freshUnlockMirror(),
-          {
-            'https://bridge.example': {
-              ...sessionData,
-              timestamp: Date.now() - 2 * 60 * 60 * 1000,
-            },
-          },
-          epochAfterLogout(),
-        )
+    it('the same wallet unlocked again keeps its grants', () => {
+      publish({ walletAccount: 'acc-1' })
+      connectOrigin(dappSender, 'r1')
 
-        // the epoch swept the pre-logout grant durably before any message
-        expect(storageData.connectedSites).toEqual({})
-        expect(global.chrome.tabs.sendMessage).toHaveBeenCalledWith(
-          1,
-          { type: 'MOJITO_SESSION_REVOKED', origin: 'https://bridge.example' },
-          expect.any(Function),
-        )
-        const check = dispatch({ method: 'checkConnection' }, dappSender)
-        expect(check.reply.current).toEqual({ result: { isConnected: false } })
-      })
+      publish({ walletAccount: 'acc-1' })
+      publish({ networkType: 'testnet' })
 
-      it('a grant approved after the re-unlock (timestamp > epoch) survives the boot sweep', () => {
-        bootWithMirror(
-          freshUnlockMirror(),
-          {
-            'https://bridge.example': {
-              ...sessionData,
-              timestamp: Date.now() - 60 * 1000,
-            },
-          },
-          epochAfterLogout(),
-        )
+      expect(storageData.connectedSites['https://bridge.example']).toBeDefined()
+      expect(global.chrome.tabs.sendMessage).not.toHaveBeenCalled()
+    })
 
-        const session = dispatch({ method: 'getSession' }, dappSender)
-        expect(session.reply.current.result).toMatchObject({
-          network: 'testnet',
-        })
-        expect(global.chrome.tabs.sendMessage).not.toHaveBeenCalled()
-      })
+    it('a wallet that is not text names no wallet and revokes nothing', () => {
+      connectOrigin(dappSender, 'r1')
 
-      it('only pre-epoch grants are swept when pre- and post-unlock grants coexist', () => {
-        bootWithMirror(
-          freshUnlockMirror(),
-          {
-            'https://bridge.example': {
-              ...sessionData,
-              timestamp: Date.now() - 2 * 60 * 60 * 1000,
-            },
-            'https://other.example': {
-              ...sessionData,
-              timestamp: Date.now() - 60 * 1000,
-            },
-          },
-          epochAfterLogout(),
-        )
+      publish({ walletAccount: 7 })
+      publish({ walletAccount: '' })
 
-        // exactly the pre-logout grant is gone, durably and for its tabs
-        expect(storageData.connectedSites).toEqual({
-          'https://other.example': expect.objectContaining({
-            network: 'testnet',
-          }),
-        })
-        expect(global.chrome.tabs.sendMessage).toHaveBeenCalledWith(
-          1,
-          { type: 'MOJITO_SESSION_REVOKED', origin: 'https://bridge.example' },
-          expect.any(Function),
-        )
-        expect(global.chrome.tabs.sendMessage).not.toHaveBeenCalledWith(
-          1,
-          { type: 'MOJITO_SESSION_REVOKED', origin: 'https://other.example' },
-          expect.any(Function),
-        )
-      })
+      expect(storageData.connectedSites['https://bridge.example']).toBeDefined()
+    })
 
-      it('a later sweep completes an epoch deletion whose persist failed twice (durable re-read)', () => {
-        // The sweep emptied the in-memory map but both storage writes failed
-        // while the worker lived: revocationPending stays set and the
-        // pre-epoch grant lingers in the durable snapshot. The NEXT sweep
-        // (here: the message-path piggyback) must re-read that snapshot and
-        // finish the deletion — not answer from the empty in-memory map.
-        jest.useFakeTimers()
-        try {
-          jest.setSystemTime(new Date('2026-01-01T00:00:00Z'))
-          bootWithMirror(null)
-          const connect = dispatch(
-            { requestId: 'r1', method: 'connect', params: {} },
-            dappSender,
-          )
-          dispatch(
-            {
-              action: 'popupResponse',
-              method: 'connect',
-              requestId: internalIdFor(700),
-              origin: 'https://bridge.example',
-              windowId: 700,
-              result: sessionData,
-            },
-            extensionSender,
-          )
-          expect(connect.reply.current.result).toEqual(sessionData)
-
-          // logout at +1min stamps the epoch; the sweep's persist fails
-          // twice WITHOUT landing (the retry backoff runs on fake timers)
-          jest.setSystemTime(new Date('2026-01-01T00:01:00Z'))
-          const originalSet = global.chrome.storage.local.set
-          global.chrome.storage.local.set = (obj, cb) => {
-            global.chrome.runtime.lastError = { message: 'quota exceeded' }
-            cb()
-            delete global.chrome.runtime.lastError
-          }
-          landEpochWrite(Date.now())
-          jest.advanceTimersByTime(250)
-          expect(global.chrome.tabs.sendMessage).not.toHaveBeenCalled()
-          // exactly the lost-revocation state: memory empty, durable copy
-          // still holding the grant
-          expect(
-            storageData.connectedSites['https://bridge.example'],
-          ).toBeDefined()
-
-          // worker recovers; the next piggyback sweep self-heals against
-          // the durable snapshot
-          global.chrome.storage.local.set = originalSet
-          const check = dispatch({ method: 'checkConnection' }, dappSender)
-          expect(check.reply.current).toEqual({
-            result: { isConnected: false },
-          })
-          expect(storageData.connectedSites).toEqual({})
-          expect(global.chrome.tabs.sendMessage).toHaveBeenCalledWith(
-            1,
-            {
-              type: 'MOJITO_SESSION_REVOKED',
-              origin: 'https://bridge.example',
-            },
-            expect.any(Function),
-          )
-          expect(global.chrome.tabs.sendMessage).toHaveBeenCalledTimes(2)
-        } finally {
-          jest.useRealTimers()
-        }
-      })
-
-      it('the epoch self-heal re-read revokes only pre-epoch durable grants', () => {
-        // The durable re-read must NOT become a whole-map revoke: a
-        // post-epoch grant that also sits in storage (its own persist may
-        // have landed while the sweep's write kept failing) legitimately
-        // survives — routing through revokeAllGrants wholesale would
-        // delete it.
-        jest.useFakeTimers()
-        try {
-          jest.setSystemTime(new Date('2026-01-01T00:00:00Z'))
-          const originalSet = global.chrome.storage.local.set
-          global.chrome.storage.local.set = (obj, cb) => {
-            global.chrome.runtime.lastError = { message: 'quota exceeded' }
-            cb()
-            delete global.chrome.runtime.lastError
-          }
-          bootWithMirror(
-            freshUnlockMirror(),
-            {
-              'https://bridge.example': {
-                ...sessionData,
-                timestamp: Date.now() - 2 * 60 * 60 * 1000,
-              },
-              'https://other.example': {
-                ...sessionData,
-                timestamp: Date.now() - 60 * 1000,
-              },
-            },
-            epochAfterLogout(),
-          )
-          jest.advanceTimersByTime(250)
-
-          // the boot sweep failed to persist: both grants are still durable,
-          // only the pre-epoch one is gone from memory
-          expect(
-            storageData.connectedSites['https://bridge.example'],
-          ).toBeDefined()
-          expect(
-            storageData.connectedSites['https://other.example'],
-          ).toBeDefined()
-
-          global.chrome.storage.local.set = originalSet
-          const check = dispatch({ method: 'checkConnection' }, dappSender)
-          expect(check.reply.current).toEqual({
-            result: { isConnected: false },
-          })
-
-          // only the pre-epoch grant was revoked, durably and for its tabs;
-          // the post-epoch grant keeps answering
-          expect(storageData.connectedSites).toEqual({
-            'https://other.example': expect.objectContaining({
-              network: 'testnet',
-            }),
-          })
-          expect(global.chrome.tabs.sendMessage).toHaveBeenCalledWith(
-            1,
-            {
-              type: 'MOJITO_SESSION_REVOKED',
-              origin: 'https://bridge.example',
-            },
-            expect.any(Function),
-          )
-          expect(global.chrome.tabs.sendMessage).not.toHaveBeenCalledWith(
-            1,
-            {
-              type: 'MOJITO_SESSION_REVOKED',
-              origin: 'https://other.example',
-            },
-            expect.any(Function),
-          )
-          const other = dispatch(
-            { method: 'checkConnection' },
-            {
-              id: 'some-site',
-              origin: 'https://other.example',
-              url: 'https://other.example/page',
-            },
-          )
-          expect(other.reply.current).toEqual({
-            result: { isConnected: true },
-          })
-        } finally {
-          jest.useRealTimers()
-        }
-      })
-
-      it('a live worker sweeps the moment the logout epoch lands via onChanged (lost notify)', () => {
-        // Fake timers make every step's clock deterministic: the re-approval
-        // must land STRICTLY after the epoch (a same-millisecond approval
-        // compares equal and fails closed in production — never in a test).
-        jest.useFakeTimers()
-        try {
-          jest.setSystemTime(new Date('2026-01-01T00:00:00Z'))
-          bootWithMirror(null)
-          const connect = dispatch(
-            { requestId: 'r1', method: 'connect', params: {} },
-            dappSender,
-          )
-          dispatch(
-            {
-              action: 'popupResponse',
-              method: 'connect',
-              requestId: internalIdFor(700),
-              origin: 'https://bridge.example',
-              windowId: 700,
-              result: sessionData,
-            },
-            extensionSender,
-          )
-          expect(connect.reply.current.result).toEqual(sessionData)
-          expect(Object.keys(storageData.connectedSites)).toHaveLength(1)
-
-          // logout at +1min stamps the epoch but both walletLocked sends
-          // fail: only the durable write lands, and the worker sweeps the
-          // grant the moment it observes it
-          jest.setSystemTime(new Date('2026-01-01T00:01:00Z'))
-          landEpochWrite(Date.now())
-
-          expect(storageData.connectedSites).toEqual({})
-          expect(global.chrome.tabs.sendMessage).toHaveBeenCalledWith(
-            1,
-            {
-              type: 'MOJITO_SESSION_REVOKED',
-              origin: 'https://bridge.example',
-            },
-            expect.any(Function),
-          )
-          const check = dispatch({ method: 'checkConnection' }, dappSender)
-          expect(check.reply.current).toEqual({
-            result: { isConnected: false },
-          })
-
-          // the re-unlock at +2min re-stamps the mirror fresh; the epoch
-          // stays put and must not sweep anything on its own — a NEW
-          // approval at +3min (timestamp > epoch) connects and answers
-          jest.setSystemTime(new Date('2026-01-01T00:02:00Z'))
-          landMirrorWrite(Date.now())
-          expect(global.chrome.tabs.sendMessage).toHaveBeenCalledTimes(2) // no new revocations
-
-          jest.setSystemTime(new Date('2026-01-01T00:03:00Z'))
-          const reconnect = dispatch(
-            { requestId: 'r2', method: 'connect', params: {} },
-            dappSender,
-          )
-          expect(reconnect.keptOpen).toBe(true)
-          dispatch(
-            {
-              action: 'popupResponse',
-              method: 'connect',
-              requestId: internalIdFor(701),
-              origin: 'https://bridge.example',
-              windowId: 701,
-              result: sessionData,
-            },
-            extensionSender,
-          )
-          expect(reconnect.reply.current.result).toEqual(sessionData)
-          const recheck = dispatch({ method: 'checkConnection' }, dappSender)
-          expect(recheck.reply.current).toEqual({
-            result: { isConnected: true },
-          })
-        } finally {
-          jest.useRealTimers()
-        }
-      })
-
-      it('a boot snapshot lacking the epoch cannot revert an adopted epoch (grants still swept)', () => {
-        // The epoch needs the same adoption latch as the mirror: the logout's
-        // epoch write can land live while the boot get is still in flight, and
-        // the stale snapshot (read before the logout — no epoch, and the
-        // mirror still carrying the logout's already-expired stamp) must not
-        // revert either adoption — a reverted epoch would let the pre-logout
-        // grants answer for this worker's whole lifetime.
-        const preEpochGrant = {
+    it('a worker that boots after a wallet switch revokes the old wallet’s grants before answering', () => {
+      reboot({
+        walletAccount: 'acc-2',
+        connectedSites: {
           'https://bridge.example': {
             ...sessionData,
-            timestamp: Date.now() - 2 * 60 * 60 * 1000,
+            account: 'acc-1',
+            timestamp: 1,
           },
-        }
-        const resolveBootGet = bootWithDeferredSnapshot(
-          {
-            connectedSites: preEpochGrant, // OLDER snapshot: pre-logout
-            networkType: 'testnet',
-            walletLockAt: Date.now() - 31 * 60 * 1000, // the logout's expired stamp
+          'https://other.example': {
+            ...sessionData,
+            account: 'acc-2',
+            timestamp: 2,
           },
-          preEpochGrant,
-        )
-
-        // the logout's epoch write lands while the boot get is in flight
-        // (its sweep no-ops: the in-memory map is still empty pre-snapshot)…
-        landEpochWrite(Date.now())
-        expect(global.chrome.tabs.sendMessage).not.toHaveBeenCalled()
-
-        // …and so does the re-unlock's fresh mirror re-stamp
-        landMirrorWrite(Date.now())
-
-        // then the STALE snapshot lands: no epoch, expired mirror
-        resolveBootGet()
-
-        // both adoptions survived: the mirror stayed fresh (no full revoke
-        // from the snapshot's expired stamp) and the epoch swept the
-        // pre-logout grant exactly once, at snapshot adoption time
-        expect(storageData.connectedSites).toEqual({})
-        expect(global.chrome.tabs.sendMessage).toHaveBeenCalledTimes(2) // both tabs, bridge.example only
-        expect(global.chrome.tabs.sendMessage).toHaveBeenCalledWith(
-          1,
-          { type: 'MOJITO_SESSION_REVOKED', origin: 'https://bridge.example' },
-          expect.any(Function),
-        )
-        const check = dispatch({ method: 'checkConnection' }, dappSender)
-        expect(check.reply.current).toEqual({ result: { isConnected: false } })
+        },
       })
 
-      it('legacy storage without an epoch: even an ancient grant keeps answering on a fresh mirror', () => {
-        // Backwards compat: absent epoch → NO epoch-based deletion, whatever
-        // the grant timestamp. Only the pre-existing mirror-expiry path (its
-        // own tests above, which seed no epoch either) may sweep.
-        bootWithMirror(freshUnlockMirror(), {
-          'https://bridge.example': { ...sessionData, timestamp: 1 },
+      expect(Object.keys(storageData.connectedSites)).toEqual([
+        'https://other.example',
+      ])
+      revokedBroadcast('https://bridge.example')
+    })
+
+    it('a worker that boots on the wallet of every grant rewrites nothing', () => {
+      const set = jest.spyOn(global.chrome.storage.local, 'set')
+
+      reboot({
+        walletAccount: 'acc-1',
+        connectedSites: {
+          'https://bridge.example': {
+            ...sessionData,
+            account: 'acc-1',
+            timestamp: 1,
+          },
+        },
+      })
+
+      expect(set).not.toHaveBeenCalled()
+      expect(storageData.connectedSites['https://bridge.example']).toBeDefined()
+    })
+
+    it.each([
+      ['a wallet is published', 'acc-1'],
+      ['no wallet is published', undefined],
+    ])(
+      'a worker that boots while %s drops a stored grant that is not a grant',
+      (_case, walletAccount) => {
+        reboot({
+          walletAccount,
+          connectedSites: {
+            'https://bridge.example': null,
+            'https://other.example': {
+              ...sessionData,
+              account: 'acc-1',
+              timestamp: 2,
+            },
+          },
         })
 
-        const session = dispatch({ method: 'getSession' }, dappSender)
-        expect(session.reply.current.result).toMatchObject({
+        expect(Object.keys(storageData.connectedSites)).toEqual([
+          'https://other.example',
+        ])
+        expect(
+          dispatch({ method: 'getSession' }, otherDappSender).reply.current
+            .result,
+        ).toMatchObject({ network: 'testnet' })
+      },
+    )
+
+    it('a boot snapshot landing after an adopted wallet cannot revert it', () => {
+      const realGet = global.chrome.storage.local.get
+      let land
+      global.chrome.storage.local.get = (keys, cb) => {
+        land = () => realGet(keys, cb)
+      }
+      reboot({
+        walletAccount: 'acc-1',
+        connectedSites: {
+          'https://bridge.example': {
+            ...sessionData,
+            account: 'acc-1',
+            timestamp: 1,
+          },
+        },
+      })
+      global.chrome.storage.local.get = realGet
+
+      publish({ walletAccount: 'acc-2' })
+      storageData.walletAccount = 'acc-1'
+      const queued = dispatch({ method: 'getSession' }, dappSender)
+      expect(queued.keptOpen).toBe(true)
+      expect(queued.reply.current).toBeUndefined()
+      land()
+
+      expect(storageData.connectedSites).toEqual({})
+      expect(queued.reply.current).toEqual({ result: null })
+    })
+  })
+
+  describe('session refresh (refreshSession)', () => {
+    const fresh = {
+      receiving: ['tmtc1qabc', 'tmtc1qnew'],
+      change: ['tmtc1qnext', 'tmtc1qchg'],
+      publicKeys: { receiving: ['01', '02'], change: ['03', '04'] },
+    }
+    const bitcoin = {
+      receiving: ['tb1qbtc'],
+      publicKeys: { receiving: ['05'] },
+    }
+    const refresh = (changes = {}, sender = extensionSender) =>
+      dispatch(
+        {
+          action: 'refreshSession',
+          account: 'acc-1',
           network: 'testnet',
-        })
-        expect(global.chrome.tabs.sendMessage).not.toHaveBeenCalled()
+          mintlayer: fresh,
+          ...changes,
+        },
+        sender,
+      )
+
+    beforeEach(() => {
+      publish({ networkType: 'testnet', walletAccount: 'acc-1' })
+      connectOrigin(dappSender, 'r1', {
+        ...sessionData,
+        addressesByChain: { ...sessionData.addressesByChain, bitcoin },
+      })
+    })
+
+    it('gives a connected site the addresses the wallet has now', () => {
+      const before = storageData.connectedSites['https://bridge.example']
+      const error = jest.spyOn(console, 'error')
+
+      const { keptOpen } = refresh()
+
+      expect(keptOpen).toBe(false)
+      expect(error).not.toHaveBeenCalled()
+      error.mockRestore()
+      const expected = {
+        address: {
+          testnet: { receiving: fresh.receiving, change: fresh.change },
+        },
+        addressesByChain: { mintlayer: fresh, bitcoin },
+        network: 'testnet',
+      }
+      expect(
+        dispatch({ method: 'getSession' }, dappSender).reply.current,
+      ).toEqual({ result: expected })
+      expect(storageData.connectedSites['https://bridge.example']).toEqual({
+        ...expected,
+        account: 'acc-1',
+        timestamp: before.timestamp,
+      })
+      expect(
+        dispatch({ requestId: 'r2', method: 'connect' }, dappSender).reply
+          .current.result.addressesByChain.mintlayer,
+      ).toEqual(fresh)
+    })
+
+    it('writes nothing when the wallet’s addresses are the same', () => {
+      refresh()
+      const set = jest.spyOn(global.chrome.storage.local, 'set')
+
+      refresh()
+
+      expect(set).not.toHaveBeenCalled()
+    })
+
+    it('leaves alone a grant that no longer answers', () => {
+      connectOrigin(otherDappSender, 'r2', {
+        ...sessionData,
+        network: 'mainnet',
       })
 
-      it('a grant approved with a timestamp EXACTLY equal to the epoch is swept (<= boundary)', () => {
-        // Pins the sweep's fail-closed comparison: a grant survives only
-        // when timestamp > epoch, so an approval completing in the same
-        // millisecond as the logout's epoch write (timestamp === epoch) is
-        // dead. A `>` → `>=` mutation would flip the boundary to fail-open
-        // and this test fails on it.
-        jest.useFakeTimers()
-        try {
-          jest.setSystemTime(new Date('2026-01-01T00:00:00Z'))
-          bootWithMirror(null)
+      refresh()
 
-          // the logout's epoch write lands at T — nothing to sweep yet
-          landEpochWrite(Date.now())
-          expect(storageData.connectedSites).toEqual({})
+      expect(
+        storageData.connectedSites['https://other.example'].addressesByChain
+          .mintlayer,
+      ).toEqual(sessionData.addressesByChain.mintlayer)
+    })
 
-          // an approval completes IN THE SAME millisecond: its approval-time
-          // timestamp is exactly the epoch
-          const connect = dispatch(
-            { requestId: 'r1', method: 'connect', params: {} },
-            dappSender,
-          )
-          dispatch(
-            {
-              action: 'popupResponse',
-              method: 'connect',
-              requestId: internalIdFor(700),
-              origin: 'https://bridge.example',
-              windowId: 700,
-              result: sessionData,
-            },
-            extensionSender,
-          )
-          expect(connect.reply.current.result).toEqual(sessionData)
-          expect(storageData.connectedSites['https://bridge.example']).toEqual(
-            expect.objectContaining({ timestamp: Date.now() }),
-          )
+    it.each([
+      ['another wallet', { account: 'acc-2' }],
+      ['another network', { network: 'mainnet' }],
+      ['no receiving list', { mintlayer: { ...fresh, receiving: 'x' } }],
+      ['no change list', { mintlayer: { ...fresh, change: undefined } }],
+      ['no addresses', { mintlayer: undefined }],
+    ])('ignores a refresh for %s', (_case, changes) => {
+      refresh(changes)
 
-          // the next message's piggyback sweep observes timestamp === epoch
-          // and deletes the grant durably, propagating to the site's tabs
-          const check = dispatch({ method: 'checkConnection' }, dappSender)
-          expect(check.reply.current).toEqual({
-            result: { isConnected: false },
-          })
-          expect(storageData.connectedSites).toEqual({})
-          expect(global.chrome.tabs.sendMessage).toHaveBeenCalledWith(
-            1,
-            {
-              type: 'MOJITO_SESSION_REVOKED',
-              origin: 'https://bridge.example',
-            },
-            expect.any(Function),
-          )
-        } finally {
-          jest.useRealTimers()
-        }
+      expect(
+        storageData.connectedSites['https://bridge.example'].addressesByChain
+          .mintlayer,
+      ).toEqual(sessionData.addressesByChain.mintlayer)
+    })
+
+    it('ignores a refresh forged from a web page', () => {
+      const forged = refresh({}, dappSender)
+
+      expect(forged.reply.current).toBeUndefined()
+      expect(forged.keptOpen).toBe(false)
+      expect(
+        storageData.connectedSites['https://bridge.example'].addressesByChain
+          .mintlayer,
+      ).toEqual(sessionData.addressesByChain.mintlayer)
+    })
+
+    it.each([
+      ['no wallet has been published', { walletAccount: undefined }],
+      ['no network has been published', { networkType: undefined }],
+    ])('refreshes nothing while %s', (_case, stored) => {
+      reboot({
+        connectedSites: storageData.connectedSites,
+        networkType: 'testnet',
+        walletAccount: 'acc-1',
+        ...stored,
       })
 
-      it('a grant of unprovable age (no timestamp field) fails closed: swept and propagated', () => {
-        // Only handlePopupResponse creates grants (always timestamped), so a
-        // timestampless grant can only be ancient/foreign durable storage.
-        // With an epoch present its age cannot be proven to postdate the
-        // revocation — it fails closed exactly like a grant without a
-        // network stamp.
-        bootWithMirror(
-          freshUnlockMirror(),
-          {
-            'https://bridge.example': {
-              address: sessionData.address,
-              addressesByChain: sessionData.addressesByChain,
-              network: 'testnet',
-              // deliberately NO timestamp field
-            },
-          },
-          epochAfterLogout(),
+      refresh()
+
+      expect(
+        storageData.connectedSites['https://bridge.example'].addressesByChain
+          .mintlayer,
+      ).toEqual(sessionData.addressesByChain.mintlayer)
+    })
+
+    it('says so when the refreshed grants cannot be kept', () => {
+      const error = jest.spyOn(console, 'error').mockImplementation(() => {})
+      global.chrome.storage.local.set = (obj, cb) => {
+        global.chrome.runtime.lastError = { message: 'quota exceeded' }
+        cb()
+        delete global.chrome.runtime.lastError
+      }
+
+      refresh()
+
+      expect(error).toHaveBeenCalledWith('[Mintlayer] Storage set error:', {
+        message: 'quota exceeded',
+      })
+      error.mockRestore()
+    })
+  })
+
+  describe('approval panel port', () => {
+    const openPort = ({
+      windowId = 3,
+      sender = extensionSender,
+      name = `approval-panel:${windowId}`,
+    } = {}) => {
+      const disconnects = []
+      const port = {
+        name,
+        sender,
+        onDisconnect: { addListener: (fn) => disconnects.push(fn) },
+      }
+      for (const listener of connectListeners) listener(port)
+      return () => disconnects.forEach((fn) => fn())
+    }
+
+    const signInPanel = () =>
+      dispatch(
+        {
+          requestId: 's1',
+          method: 'signTransaction',
+          params: { txData: {} },
+        },
+        tabDappSender,
+      )
+
+    beforeEach(() => {
+      connectOrigin(dappSender, 'r1')
+    })
+
+    it('closing the panel cancels the request it shows and frees the next one', async () => {
+      const sign = signInPanel()
+      await flushMicrotasks()
+      expect(storageData['pendingRequest:3']).toBeDefined()
+
+      openPort()()
+
+      expect(sign.reply.current).toEqual({
+        error: { code: 'REQUEST_CANCELLED', message: 'Request cancelled' },
+      })
+      expect(storageData['pendingRequest:3']).toBeUndefined()
+      const next = signInPanel()
+      expect(next.keptOpen).toBe(true)
+      expect(next.reply.current).toBeUndefined()
+    })
+
+    it('a panel closed while it opens leaves no request behind', async () => {
+      const sign = signInPanel()
+      openPort()()
+      await flushMicrotasks()
+
+      expect(sign.reply.current.error.code).toBe('REQUEST_CANCELLED')
+      expect(storageData['pendingRequest:3']).toBeUndefined()
+    })
+
+    it('closing the panel of another window leaves the request alone', async () => {
+      const sign = signInPanel()
+      await flushMicrotasks()
+
+      openPort({ windowId: 9 })()
+
+      expect(sign.reply.current).toBeUndefined()
+      expect(storageData['pendingRequest:3']).toBeDefined()
+    })
+
+    it.each([
+      ['another port', { name: 'content-script:3' }],
+      ['a web page', { sender: dappSender }],
+      ['a sender it cannot name', { sender: null }],
+    ])('ignores a port from %s', async (_case, port) => {
+      const sign = signInPanel()
+      await flushMicrotasks()
+
+      openPort(port)()
+
+      expect(sign.reply.current).toBeUndefined()
+    })
+
+    it('closing the panel with nothing pending changes nothing', () => {
+      expect(() => openPort()()).not.toThrow()
+      expect(storageData.connectedSites['https://bridge.example']).toBeDefined()
+    })
+
+    it('an overlap popup takes the request over when the panel closes', async () => {
+      jest.useFakeTimers()
+      try {
+        const sign = signInPanel()
+        await flushMicrotasks()
+        jest.advanceTimersByTime(8000)
+        await flushMicrotasks()
+        const popupId = createdWindows.at(-1).id
+        expect(storageData[`pendingRequest:${popupId}`]).toBeDefined()
+
+        openPort()()
+
+        expect(sign.reply.current).toBeUndefined()
+        expect(storageData['pendingRequest:3']).toBeUndefined()
+        for (const listener of windowRemovedListeners) listener(popupId)
+        expect(sign.reply.current.error.code).toBe('REQUEST_CANCELLED')
+      } finally {
+        jest.useRealTimers()
+      }
+    })
+
+    it('revoking the site closes the popup that took the request over', async () => {
+      jest.useFakeTimers()
+      try {
+        const sign = signInPanel()
+        await flushMicrotasks()
+        jest.advanceTimersByTime(8000)
+        await flushMicrotasks()
+        const popupId = createdWindows.at(-1).id
+        openPort()()
+        global.chrome.windows.remove.mockClear()
+
+        dispatch(
+          { action: 'disconnectSite', origin: 'https://bridge.example' },
+          extensionSender,
         )
 
-        expect(storageData.connectedSites).toEqual({})
-        expect(global.chrome.tabs.sendMessage).toHaveBeenCalledWith(
-          1,
-          {
-            type: 'MOJITO_SESSION_REVOKED',
-            origin: 'https://bridge.example',
-          },
+        expect(sign.reply.current.error.code).toBe('NOT_CONNECTED')
+        expect(global.chrome.windows.remove).toHaveBeenCalledWith(
+          popupId,
           expect.any(Function),
         )
-        const check = dispatch({ method: 'checkConnection' }, dappSender)
-        expect(check.reply.current).toEqual({
-          result: { isConnected: false },
+      } finally {
+        jest.useRealTimers()
+      }
+    })
+  })
+
+  describe('a revoked site’s pending signing request', () => {
+    const notConnected = {
+      error: {
+        code: 'NOT_CONNECTED',
+        message: 'This site was disconnected from the wallet.',
+      },
+    }
+    const sign = (sender = dappSender) =>
+      dispatch(
+        { requestId: 's1', method: 'signTransaction', params: { txData: {} } },
+        sender,
+      )
+
+    it('is answered and its popup closed when another wallet is unlocked', () => {
+      publish({ walletAccount: 'acc-1' })
+      connectOrigin(dappSender, 'r1')
+      const pending = sign()
+      const popupId = createdWindows.at(-1).id
+
+      publish({ walletAccount: 'acc-2' })
+
+      expect(pending.reply.current).toEqual(notConnected)
+      expect(global.chrome.windows.remove).toHaveBeenCalledWith(
+        popupId,
+        expect.any(Function),
+      )
+      expect(storageData[`pendingRequest:${popupId}`]).toBeUndefined()
+    })
+
+    it('in the side panel is answered and withdrawn when the site is disconnected in settings', async () => {
+      connectOrigin(dappSender, 'r1')
+      const pending = sign(tabDappSender)
+      await flushMicrotasks()
+
+      dispatch(
+        { action: 'disconnectSite', origin: 'https://bridge.example' },
+        extensionSender,
+      )
+
+      expect(pending.reply.current).toEqual(notConnected)
+      expect(storageData['pendingRequest:3']).toBeUndefined()
+      expect(global.chrome.windows.remove).not.toHaveBeenCalled()
+    })
+
+    it('is answered when the site disconnects itself', () => {
+      connectOrigin(dappSender, 'r1')
+      const pending = sign()
+
+      dispatch({ requestId: 'd1', method: 'disconnect' }, dappSender)
+
+      expect(pending.reply.current).toEqual(notConnected)
+    })
+
+    it.each([
+      ['closed once it opens', { id: 900 }, [[900, expect.any(Function)]]],
+      ['left alone when it never opens', undefined, []],
+    ])(
+      'a popup still being created when its site is revoked is %s',
+      (_case, window, removed) => {
+        connectOrigin(dappSender, 'r1')
+        let open
+        global.chrome.windows.create.mockImplementationOnce((opts, cb) => {
+          open = () => cb(window)
         })
-      })
+        const pending = sign()
+
+        dispatch(
+          { action: 'disconnectSite', origin: 'https://bridge.example' },
+          extensionSender,
+        )
+
+        expect(pending.reply.current).toEqual(notConnected)
+        expect(global.chrome.windows.remove).not.toHaveBeenCalled()
+        open()
+        expect(global.chrome.windows.remove.mock.calls).toEqual(removed)
+        expect(storageData['pendingRequest:900']).toBeUndefined()
+        connectOrigin(dappSender, 'r2')
+        const next = sign()
+        expect(next.keptOpen).toBe(true)
+        expect(
+          storageData[`pendingRequest:${createdWindows.at(-1).id}`],
+        ).toMatchObject({ origin: 'https://bridge.example' })
+      },
+    )
+
+    it('stays when another site is disconnected', () => {
+      connectOrigin(dappSender, 'r1')
+      connectOrigin(otherDappSender, 'r2')
+      const pending = sign()
+
+      dispatch(
+        { action: 'disconnectSite', origin: 'https://other.example' },
+        extensionSender,
+      )
+
+      expect(pending.reply.current).toBeUndefined()
     })
   })
 
@@ -2986,12 +2753,109 @@ describe('background service worker', () => {
       expect(reconnect.keptOpen).toBe(true)
     })
 
+    it('forgets, at start, grants made before sessions carried change addresses', () => {
+      const receivingOnly = {
+        address: { testnet: { receiving: ['tmtc1qabc'] } },
+        addressesByChain: { mintlayer: { receiving: ['tmtc1qabc'] } },
+        network: 'testnet',
+        timestamp: Date.now(),
+      }
+      bootWithNetwork('testnet', {
+        'https://bridge.example': receivingOnly,
+        'https://bare.example': { network: 'testnet', timestamp: Date.now() },
+        'https://other-chain.example': {
+          addressesByChain: { bitcoin: { receiving: ['tb1q'] } },
+          network: 'testnet',
+          timestamp: Date.now(),
+        },
+      })
+
+      expect(storageData.connectedSites).toStrictEqual({})
+    })
+
+    it('turns down signing for a grant it no longer honours', () => {
+      const receivingOnly = {
+        address: { testnet: { receiving: ['tmtc1qabc'] } },
+        addressesByChain: { mintlayer: { receiving: ['tmtc1qabc'] } },
+        network: 'testnet',
+        timestamp: Date.now(),
+      }
+      bootWithNetwork('testnet', { 'https://bridge.example': receivingOnly })
+      const notConnected = {
+        error: {
+          code: 'NOT_CONNECTED',
+          message:
+            'This site is not connected to the wallet. Call connect first.',
+        },
+      }
+
+      for (const method of [
+        'signTransaction',
+        'signChallenge',
+        'requestSecretHash',
+      ]) {
+        const asked = dispatch(
+          { requestId: `r-${method}`, method, params: {} },
+          dappSender,
+        )
+        expect(asked.reply.current).toEqual(notConnected)
+        expect(asked.keptOpen).toBe(false)
+      }
+      expect(createdWindows).toHaveLength(0)
+    })
+
+    it('asks again for a grant whose session has no change addresses', () => {
+      const receivingOnly = {
+        address: { testnet: { receiving: ['tmtc1qabc'] } },
+        addressesByChain: {
+          mintlayer: {
+            receiving: ['tmtc1qabc'],
+            publicKeys: { receiving: ['02'] },
+          },
+        },
+        network: 'testnet',
+        timestamp: Date.now(),
+      }
+      bootWithNetwork('testnet', { 'https://bridge.example': receivingOnly })
+
+      expect(
+        dispatch({ method: 'checkConnection' }, dappSender).reply.current,
+      ).toEqual({ result: { isConnected: false } })
+      expect(
+        dispatch({ method: 'getSession' }, dappSender).reply.current,
+      ).toEqual({ result: null })
+
+      const fresh = {
+        address: {
+          testnet: { receiving: ['tmtc1qabc'], change: ['tmtc1qchg'] },
+        },
+        addressesByChain: {
+          mintlayer: { receiving: ['tmtc1qabc'], change: ['tmtc1qchg'] },
+        },
+        network: 'testnet',
+      }
+      approve(fresh)
+
+      expect(
+        dispatch({ method: 'checkConnection' }, dappSender).reply.current,
+      ).toEqual({ result: { isConnected: true } })
+      expect(
+        dispatch({ method: 'getSession' }, dappSender).reply.current,
+      ).toEqual({
+        result: {
+          address: fresh.address,
+          addressesByChain: fresh.addressesByChain,
+          network: 'testnet',
+        },
+      })
+    })
+
     // The switch's durable deletion must survive a failing persist exactly
     // like the lock/epoch revocations: both writes fail (initial + retry) →
     // revocationPending stays set with the stale grant still durable → a
     // later sweep's durable re-read finishes the deletion and notifies the
     // tabs — the same self-heal a healthy persist would have produced.
-    it('a later sweep completes a network-switch revocation whose persist failed twice', () => {
+    it('a restarted worker completes a network-switch revocation whose persist failed twice', () => {
       jest.useFakeTimers()
       try {
         jest.setSystemTime(new Date('2026-01-01T00:00:00Z'))
@@ -3026,14 +2890,10 @@ describe('background service worker', () => {
           storageData.connectedSites['https://bridge.example'],
         ).toBeDefined()
 
-        // worker recovers; a logout stamps the revocation epoch — the
-        // sweep's pending durable re-read completes the switch's deletion
+        // storage recovers and the worker restarts: its boot finds the
+        // stale grant in storage and completes the switch's deletion
         global.chrome.storage.local.set = originalSet
-        const revokedAt = Date.now()
-        storageData.grantsRevokedAt = revokedAt
-        for (const listener of storageChangeListeners) {
-          listener({ grantsRevokedAt: { newValue: revokedAt } }, 'local')
-        }
+        bootWithNetwork('testnet', storageData.connectedSites)
 
         // durable deletion landed and the site's tabs were told — exactly
         // the propagation a healthy switch persist would have produced
@@ -3350,7 +3210,15 @@ describe('background service worker', () => {
   })
 
   describe('self-healing content-script injection', () => {
-    const CONTENT_SCRIPT_FILE = 'explorer/content-script.js'
+    const CONTENT_SCRIPT_FILE = 'explorer-content.js'
+
+    it('re-injects the very script the manifest declares', () => {
+      const { buildManifest } = require('../manifest/manifest.js')
+      for (const browser of ['chrome', 'firefox']) {
+        const manifest = buildManifest({ browser, version: '1.0.0' })
+        expect(manifest.content_scripts[0].js).toEqual([CONTENT_SCRIPT_FILE])
+      }
+    })
 
     // A reload/update wipes content scripts from already-open tabs. The
     // sweep pings every tab and re-injects where the ping goes unanswered

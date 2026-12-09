@@ -1,0 +1,20 @@
+.note {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 11px 13px;
+  border-radius: 14px;
+  background: var(--mo-warn-bg);
+}
+
+.icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.text {
+  flex: 1;
+  margin: 0;
+  font: var(--mo-text-row-caption);
+  color: var(--mo-warn-fg);
+}

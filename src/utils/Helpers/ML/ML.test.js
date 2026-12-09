@@ -1,37 +1,13 @@
 import {
   getParsedTransactions,
-  getAmountInAtoms,
-  getAmountInCoins,
+  getMlTransactionLink,
+  getMlAddressLink,
   isMlAddressValid,
-  buildStakeGrowthSeries,
+  isMlTokenIdValid,
 } from './ML.js'
 import { AppInfo } from '@Constants'
-import { LocalStorageService } from '@Storage'
-
-import { localStorageMock } from 'src/tests/mock/localStorage/localStorage'
-
-Object.defineProperty(window, 'localStorage', { value: localStorageMock })
-LocalStorageService.setItem('unlockedAccount', { name: 'one' })
 
 describe('ML', () => {
-  describe('getAmountInCoins', () => {
-    it('should convert amount in atoms to coins', () => {
-      const atoms = AppInfo.ML_ATOMS_PER_COIN
-      const expectedCoins = 1
-      expect(getAmountInCoins(atoms)).toEqual(expectedCoins)
-    })
-  })
-
-  describe('getAmountInAtoms', () => {
-    it('should convert amount in coins to atoms', () => {
-      const coins = 1
-      const expectedAtoms = AppInfo.ML_ATOMS_PER_COIN
-      expect(getAmountInAtoms(coins).toString()).toEqual(
-        expectedAtoms.toString(),
-      )
-    })
-  })
-
   describe('getParsedTransactions', () => {
     it('should parse transactions', () => {
       const transactions = [
@@ -76,6 +52,8 @@ describe('ML', () => {
         {
           blockId: undefined,
           direction: 'in',
+          kind: 'received',
+          counterparty: 'address2',
           destAddress: 'address2',
           // TODO: fix this test after switching to API balance
           // value: 1,
@@ -87,8 +65,6 @@ describe('ML', () => {
           isConfirmed: true,
           nft_id: undefined,
           order_id: null,
-          type: 'Transfer',
-          sameWalletTransaction: false,
           token_id: undefined,
         },
       ]
@@ -245,7 +221,8 @@ describe('ML', () => {
       const [parsed] = getParsedTransactions(transactions, [myAddress])
 
       expect(parsed.direction).toBe('out')
-      expect(parsed.type).toBe('FillOrder')
+      expect(parsed.kind).toBe('swap')
+      expect(parsed.destAddress).toBe(orderId)
       expect(parsed.order_id).toBe(orderId)
       // 100 coin in, 99.9 coin + 5 token out => swapped 0.1 coin for 5 token.
       expect(parsed.value).toEqual({
@@ -323,7 +300,8 @@ describe('ML', () => {
 
       const [parsed] = getParsedTransactions(transactions, [myAddress])
 
-      expect(parsed.type).toBe('FillOrder')
+      expect(parsed.kind).toBe('swap')
+      expect(parsed.destAddress).toBe(orderId)
       expect(parsed.order_id).toBe(orderId)
       expect(parsed.value).toBe(1.2)
       expect(typeof parsed.value).toBe('number')
@@ -399,7 +377,8 @@ describe('ML', () => {
       const [parsed] = getParsedTransactions(transactions, [myAddress])
 
       expect(parsed.direction).toBe('out')
-      expect(parsed.type).toBe('FillOrder')
+      expect(parsed.kind).toBe('swap')
+      expect(parsed.destAddress).toBe(orderId)
       expect(parsed.value).toEqual({
         from: { Coin: 'Coin', amount: '0.1' },
         to: { token_id: tokenId, amount: '5' },
@@ -408,71 +387,31 @@ describe('ML', () => {
   })
 })
 
-describe('buildStakeGrowthSeries', () => {
-  const stakeTx = (value, date, txid) => ({
-    type: 'DelegateStaking',
-    direction: 'out',
-    value,
-    date,
-    txid,
-  })
-  const withdrawTx = (value, date, txid) => ({
-    type: 'Delegate Withdrawal',
-    direction: 'in',
-    value,
-    date,
-    txid,
+describe('isMlTokenIdValid', () => {
+  const testnetId =
+    'tmltk1qtm8jt02s66q27allg9wf4t4g4nq6lrn05y0zvqv200t6saynedsj7mwvj'
+  const mainnetId =
+    'mmltk1qtm8jt02s66q27allg9wf4t4g4nq6lrn05y0zvqv200t6saynedsafd3dq'
+  const { MAINNET, TESTNET } = AppInfo.NETWORK_TYPES
+
+  it('accepts a token id of the network', () => {
+    expect(isMlTokenIdValid(mainnetId, MAINNET)).toBe(true)
+    expect(isMlTokenIdValid(testnetId, TESTNET)).toBe(true)
   })
 
-  it('returns an empty series when there is no staking activity', () => {
-    const { series, contributed, withdrawn } = buildStakeGrowthSeries(
-      [{ type: 'Transfer', direction: 'in', value: 5, date: 100, txid: 't1' }],
-      0,
-    )
-    expect(series).toEqual([])
-    expect(contributed).toBe(0)
-    expect(withdrawn).toBe(0)
+  it('refuses a token id of the other network', () => {
+    expect(isMlTokenIdValid(testnetId, MAINNET)).toBe(false)
+    expect(isMlTokenIdValid(mainnetId, TESTNET)).toBe(false)
   })
 
-  it('handles undefined transactions', () => {
-    const { series } = buildStakeGrowthSeries(undefined, 0)
-    expect(series).toEqual([])
-  })
-
-  it('builds a cumulative series ordered by date and anchors the live total', () => {
-    const transactions = [
-      stakeTx(100, 300, 't3'),
-      stakeTx(50, 100, 't1'),
-      stakeTx(200, 200, 't2'),
-    ]
-    const { series, contributed, withdrawn } = buildStakeGrowthSeries(
-      transactions,
-      360,
-    )
-    // starts at 0, then 50, 250, 350 and jumps to the live total 360
-    expect(series).toEqual([0, 50, 250, 350, 360])
-    expect(contributed).toBe(350)
-    expect(withdrawn).toBe(0)
-  })
-
-  it('subtracts withdrawals', () => {
-    const transactions = [
-      stakeTx(100, 100, 't1'),
-      withdrawTx(40, 200, 't2'),
-      stakeTx(20, 300, 't3'),
-    ]
-    const { series, contributed, withdrawn } = buildStakeGrowthSeries(
-      transactions,
-      80,
-    )
-    expect(series).toEqual([0, 100, 60, 80])
-    expect(contributed).toBe(120)
-    expect(withdrawn).toBe(40)
-  })
-
-  it('does not duplicate the final point when it already matches the live total', () => {
-    const { series } = buildStakeGrowthSeries([stakeTx(50, 100, 't1')], 50)
-    expect(series).toEqual([0, 50])
+  it('refuses a token id with a typo or the wrong shape', () => {
+    expect(isMlTokenIdValid(`${mainnetId.slice(0, -1)}p`, MAINNET)).toBe(false)
+    expect(isMlTokenIdValid(`${testnetId.slice(0, -1)}q`, TESTNET)).toBe(false)
+    expect(
+      isMlTokenIdValid(mainnetId.replace('mmltk1', 'mmltkx'), MAINNET),
+    ).toBe(false)
+    expect(isMlTokenIdValid('tmltk1short', TESTNET)).toBe(false)
+    expect(isMlTokenIdValid(`x${testnetId}`, TESTNET)).toBe(false)
   })
 })
 
@@ -535,5 +474,27 @@ describe('isMlAddressValid', () => {
         AppInfo.NETWORK_TYPES.MAINNET,
       ),
     ).toBe(false)
+  })
+})
+
+describe('explorer links', () => {
+  it('leads to a transaction and an address without a doubled slash', () => {
+    expect(getMlTransactionLink('abc', 'mainnet')).toBe(
+      'https://explorer.mintlayer.org/tx/abc',
+    )
+    expect(getMlTransactionLink('abc', 'testnet')).toBe(
+      'https://lovelace.explorer.mintlayer.org/tx/abc',
+    )
+    expect(getMlAddressLink('mtc1', 'mainnet')).toBe(
+      'https://explorer.mintlayer.org/address/mtc1',
+    )
+    expect(getMlAddressLink('tmt1', 'testnet')).toBe(
+      'https://lovelace.explorer.mintlayer.org/address/tmt1',
+    )
+  })
+
+  it('leads nowhere without an id', () => {
+    expect(getMlTransactionLink('', 'mainnet')).toBe('')
+    expect(getMlAddressLink(undefined, 'mainnet')).toBe('')
   })
 })

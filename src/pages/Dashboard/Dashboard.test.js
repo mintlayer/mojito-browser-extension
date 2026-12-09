@@ -7,6 +7,9 @@ const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {})
 
 jest.mock('@Hooks', () => ({
   __esModule: true,
+  useHiddenBalances: jest.requireActual(
+    '../../hooks/UseHiddenBalances/useHiddenBalances',
+  ).default,
   useBtcWalletInfo: () => ({
     balance: '0',
     fetchingBalances: false,
@@ -22,11 +25,6 @@ jest.mock('@Hooks', () => ({
   useExchangeRates: () => ({ exchangeRate: 1 }),
   useOneDayAgoExchangeRates: () => ({ yesterdayExchangeRate: 1 }),
   useTokenPrices: () => ({ tokenPrices: {} }),
-}))
-
-jest.mock('src/hooks/UseOneDayAgoHist/useOneDayAgoHist', () => ({
-  __esModule: true,
-  default: () => ({ historyRates: [] }),
 }))
 
 jest.mock('@APIs', () => ({
@@ -63,7 +61,6 @@ jest.mock('@Contexts', () => {
     }),
     SettingsContext: makeCtx({ networkType: 'mainnet' }),
     BitcoinContext: makeCtx({}),
-    TransactionContext: makeCtx({}),
     MintlayerContext: makeCtx({
       transactions: [],
       tokenMap: {},
@@ -164,19 +161,6 @@ describe('Dashboard — NFTs tab', () => {
     expect(
       screen.queryByText(/No NFTs in this wallet/i),
     ).not.toBeInTheDocument()
-  })
-
-  it('opens a chain chooser for Send instead of hardcoding the ML flow', () => {
-    renderPage()
-
-    fireEvent.click(screen.getByTestId('quick-send'))
-
-    // both chains are offered; picking one closes the sheet (the choice
-    // navigates to the per-chain send flow)
-    expect(screen.getByText('Mintlayer')).toBeInTheDocument()
-    expect(screen.getByText('Bitcoin')).toBeInTheDocument()
-    fireEvent.click(screen.getByText('Mintlayer'))
-    expect(screen.queryAllByText('Send').length).toBeGreaterThan(0)
   })
 
   it('links to the full activity page from the Activity tab', () => {
