@@ -8,6 +8,9 @@
   overflow: auto;
   display: flex;
   flex-direction: column;
+  width: 100%;
+  max-width: var(--page-max-width);
+  margin: 0 auto;
   padding: 24px 18px 30px;
   animation: fadeIn 0.4s ease-in-out;
 }

@@ -48,14 +48,7 @@
   padding: 10px 12px;
   margin-bottom: 16px;
   border-radius: 12px;
-  background: rgba(var(--mojito-green), 0.08);
-}
-
-.avatar {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  flex-shrink: 0;
+  background: var(--mo-accent-soft);
 }
 
 .accountInfo {
@@ -97,67 +90,10 @@
 }
 
 .copyBtn:hover {
-  background: oklch(1 0 0 / 0.06);
+  background: var(--be-bg-2);
 }
 
 .copyIcon {
   width: 14px;
   height: 14px;
-}
-
-.nav {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  overflow: auto;
-}
-
-.navList {
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.navItem {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px;
-  border-radius: 12px;
-  cursor: pointer;
-  transition: background 0.2s;
-  color: var(--be-text-0);
-  font-size: 15px;
-  font-weight: 500;
-}
-
-.navItem:hover {
-  background: oklch(1 0 0 / 0.04);
-}
-
-.navItemActive {
-  background: rgba(var(--mojito-green), 0.1);
-  color: rgb(var(--mojito-green));
-}
-
-.navItemActive:hover {
-  background: rgba(var(--mojito-green), 0.14);
-}
-
-.navIcon {
-  width: 22px;
-  height: 22px;
-  flex-shrink: 0;
-}
-
-.navItemActive .navIcon path,
-.navItemActive .navIcon line,
-.navItemActive .navIcon polyline,
-.navItemActive .navIcon circle {
-  stroke: rgb(var(--mojito-green));
-}
-
-.navLabel {
-  white-space: nowrap;
 }

@@ -7,6 +7,7 @@
 
   overflow: scroll;
   width: 100%;
+  max-width: var(--page-max-width);
   height: 100%;
   position: relative;
   padding: 20px;

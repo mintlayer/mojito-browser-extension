@@ -8,9 +8,7 @@
   border: 1px solid var(--be-line-soft);
   background: var(--be-bg-1);
   cursor: pointer;
-  transition:
-    border-color 0.2s,
-    box-shadow 0.2s;
+  transition: border-color 0.2s;
   flex-shrink: 0;
 
   @media screen and (min-width: 901px) {
@@ -19,8 +17,7 @@
 }
 
 .card:hover {
-  border-color: oklch(0.82 0.16 70 / 0.5);
-  box-shadow: 0 4px 20px oklch(0 0 0 / 0.3);
+  border-color: var(--mo-accent);
 }
 
 .avatar {

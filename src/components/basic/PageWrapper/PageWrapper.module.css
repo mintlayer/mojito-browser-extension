@@ -2,7 +2,6 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  height: var(--page-content-height, auto);
   padding: 1rem;
   flex: 1;
   min-height: 0;

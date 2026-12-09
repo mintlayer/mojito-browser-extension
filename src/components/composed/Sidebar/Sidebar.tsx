@@ -2,6 +2,10 @@ import { useContext } from 'react'
 
 import { Navigation, UpdateButton } from '@ComposedComponents'
 
+import WalletAvatar, {
+  avatarVariantOf,
+} from '../../basic/WalletAvatar/WalletAvatar'
+
 import { ReactComponent as LogoIcon } from '@Assets/images/logo.svg'
 import { ReactComponent as CopyIcon } from '@Assets/images/icon-copy.svg'
 import { ReactComponent as SuccessIcon } from '@Assets/images/icon-success.svg'
@@ -10,15 +14,6 @@ import { AccountContext } from '@Contexts'
 import { useCopyFeedback } from '@Hooks'
 
 import styles from './Sidebar.module.css'
-
-const AVATAR_GRADIENTS = [
-  'linear-gradient(135deg, #a8e6cf, #f9e79f, #f5b041)',
-  'linear-gradient(135deg, #89CFF0, #B19CD9)',
-  'linear-gradient(135deg, #f5af19, #f12711)',
-  'linear-gradient(135deg, #43e97b, #38f9d7)',
-  'linear-gradient(135deg, #fa709a, #fee140)',
-  'linear-gradient(135deg, #a18cd1, #fbc2eb)',
-]
 
 const Sidebar = () => {
   const { accountName, addresses, isAccountUnlocked, accountID } =
@@ -39,13 +34,6 @@ const Sidebar = () => {
     return addr.length > 16 ? `${addr.slice(0, 8)}...${addr.slice(-5)}` : addr
   }
 
-  const avatarGradient = accountID
-    ? AVATAR_GRADIENTS[
-        (typeof accountID === 'string' ? accountID.charCodeAt(0) : accountID) %
-          AVATAR_GRADIENTS.length
-      ]
-    : AVATAR_GRADIENTS[0]
-
   return (
     <aside className={styles.sidebar}>
       <div className={styles.top}>
@@ -57,10 +45,7 @@ const Sidebar = () => {
 
         {mlAddress && (
           <div className={styles.accountCard}>
-            <div
-              className={styles.avatar}
-              style={{ background: avatarGradient }}
-            />
+            <WalletAvatar variant={avatarVariantOf(accountID)} />
             <div className={styles.accountInfo}>
               <span className={styles.accountName}>{accountName}</span>
               <span className={styles.accountAddress}>

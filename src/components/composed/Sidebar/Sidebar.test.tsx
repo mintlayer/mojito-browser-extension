@@ -2,6 +2,10 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 
 import { AccountContext } from '@Contexts'
 
+import WalletAvatar, {
+  avatarVariantOf,
+} from '../../basic/WalletAvatar/WalletAvatar'
+
 import Sidebar from './Sidebar'
 
 jest.mock('@ComposedComponents', () => ({
@@ -51,4 +55,16 @@ test('names the wallet and copies its first receiving address', async () => {
   })
 
   expect(writeText).toHaveBeenCalledWith(ADDRESS)
+})
+
+test('draws the wallet swatch the dashboard draws for the same wallet', () => {
+  renderSidebar()
+  const swatch = screen.getByTestId('wallet-avatar').style.background
+
+  const { getAllByTestId } = render(
+    <WalletAvatar variant={avatarVariantOf(1)} />,
+  )
+
+  expect(swatch).toContain('conic-gradient')
+  expect(getAllByTestId('wallet-avatar')[1].style.background).toBe(swatch)
 })

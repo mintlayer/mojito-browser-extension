@@ -6,6 +6,9 @@
 .page {
   display: flex;
   flex-direction: column;
+  width: 100%;
+  max-width: var(--page-max-width);
+  margin: 0 auto;
   height: 100%;
   padding-top: 14px;
   animation: be-fade-in 400ms ease both;

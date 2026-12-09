@@ -62,6 +62,9 @@
   --border-radius-input: 16px;
   --round-size-big: 99px;
   --default-font-size: 14px;
+  --page-max-width: 600px;
+  --app-max-width: 1080px;
+  --app-max-height: 900px;
 
   --font-size-xs: 11px;
   --font-size-sm: 13px;

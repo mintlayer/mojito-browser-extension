@@ -8,7 +8,7 @@
   flex-direction: column;
   position: relative;
   width: 100%;
-  max-width: 600px;
+  max-width: var(--page-max-width);
   height: 100%;
   margin: 0 auto;
   padding: 24px 24px 0;
