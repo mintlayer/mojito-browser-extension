@@ -2,6 +2,7 @@ import { EnvVars } from '@Constants'
 import { isAbortError } from 'src/utils/Helpers/AbortError/AbortError'
 import { LocalStorageService } from '@Storage'
 import { AppInfo } from '@Constants'
+import { requestServices, unavailableTestnetRead } from './ServicesApi'
 
 const MINTLAYER_ENDPOINTS = {
   GET_ADDRESS_DATA: '/address/:address',
@@ -37,13 +38,47 @@ const getMintlayerServers = (networkType) =>
     ? EnvVars.TESTNET_MINTLAYER_SERVERS
     : EnvVars.MAINNET_MINTLAYER_SERVERS
 
+const getNetwork = (forced) => {
+  const network =
+    forced ??
+    LocalStorageService.getItem('networkType') ??
+    AppInfo.NETWORK_TYPES.MAINNET
+  if (network !== 'mainnet' && network !== 'testnet')
+    throw new Error('Unknown Mintlayer network')
+  return network
+}
+
+const getServicesAppKey = (network) =>
+  network === 'testnet'
+    ? EnvVars.TESTNET_MINTLAYER_SERVICES_APP_KEY
+    : EnvVars.MAINNET_MINTLAYER_SERVICES_APP_KEY
+
+const servicesError = (status, body) => {
+  switch (body?.error?.code) {
+    case 'broadcast_disabled':
+      return new Error(
+        'Mintlayer transaction submission is disabled on this network',
+      )
+    case 'invalid_api_key':
+      return new Error('Mintlayer Services API did not accept the app key')
+    case 'rate_limited':
+      return new Error(
+        'Mintlayer Services API rate limit exceeded; try again later',
+      )
+    default:
+      return new Error(`Mintlayer Services API request failed (HTTP ${status})`)
+  }
+}
+
 const requestMintlayer = async (
   url,
   body = null,
   request = fetch,
-  headers = {},
+  { headers = {}, services = false } = {},
 ) => {
   const method = body ? 'POST' : 'GET'
+  const preventRedirect =
+    services || (method === 'POST' && url.endsWith('/transaction'))
   const controller = new AbortController()
   abortControllers.add(controller)
 
@@ -52,6 +87,8 @@ const requestMintlayer = async (
       method,
       body,
       headers,
+      ...(preventRedirect ? { redirect: 'error', credentials: 'omit' } : {}),
+      ...(services ? { cache: 'no-store' } : {}),
       // Wire the signal: without it cancelAllRequests() aborts nothing and
       // stale responses land after a network switch. The timeout releases
       // hung connections so tryServers can advance to the next server.
@@ -70,6 +107,7 @@ const requestMintlayer = async (
       } catch {
         errorBody = null
       }
+      if (services) throw servicesError(result.status, errorBody)
       const message =
         typeof errorBody?.error === 'string' ? errorBody.error : ''
 
@@ -117,16 +155,12 @@ const requestMintlayer = async (
   }
 }
 
-export const batchRequestMintlayer = async ({ ids, type }) => {
+export const batchRequestMintlayer = async ({ ids, type, network }) => {
   if (!ids || !ids.length) {
-    return [] // if no ids provided, return empty array
+    return []
   }
-
-  // Same normalization as tryServers: a missing/unparsable networkType must
-  // resolve identically for the URL path AND the batch body's network
-  // selector, otherwise the request is split across two networks.
-  const networkType =
-    LocalStorageService.getItem('networkType') || AppInfo.NETWORK_TYPES.MAINNET
+  // Capture the chain once for both the URL and the legacy batch selector.
+  const networkType = getNetwork(network)
 
   const response = await tryServers(
     MINTLAYER_ENDPOINTS.POST_BATCH,
@@ -135,7 +169,7 @@ export const batchRequestMintlayer = async ({ ids, type }) => {
       type,
       network: networkType === AppInfo.NETWORK_TYPES.MAINNET ? 0 : 1,
     }),
-    null,
+    networkType,
     { 'Content-Type': 'application/json' },
   )
 
@@ -150,21 +184,35 @@ const tryServers = async (
   forceNetwork,
   headers = {},
 ) => {
-  // Explicit mainnet default (matches NetworkTypeEntity.get()): a missing or
-  // unparsable stored value must not silently differ between call sites.
-  const networkType =
-    forceNetwork ||
-    LocalStorageService.getItem('networkType') ||
-    AppInfo.NETWORK_TYPES.MAINNET
-  const combinedMintlayerServers = getMintlayerServers(networkType)
-
+  const networkType = getNetwork(forceNetwork)
+  const key = getServicesAppKey(networkType)
+  // Mainnet submits never enter the v1 transport: its public relay is disabled.
+  const mainnetSubmit = networkType === 'mainnet' && endpoint === '/transaction'
+  if (key && !mainnetSubmit) {
+    const response = await requestServices({
+      network: networkType,
+      key,
+      endpoint,
+      body,
+      request: (url, payload, headers) =>
+        requestMintlayer(url, payload, fetch, { headers, services: true }),
+    })
+    if (response !== null) return response
+  }
+  const servers = getMintlayerServers(networkType)
+  if (!servers?.length)
+    throw new Error('No Mintlayer API configured for this network')
+  // A timeout/rejection does not tell us if an earlier server already relayed a
+  // signed transaction. Submit only to the preselected endpoint, once.
+  const combinedMintlayerServers =
+    endpoint === '/transaction' ? servers.slice(0, 1) : servers
   for (let i = 0; i < combinedMintlayerServers.length; i++) {
     try {
       const response = await requestMintlayer(
         combinedMintlayerServers[i] + endpoint,
         body,
         fetch,
-        headers,
+        { headers },
       )
       return response
     } catch (error) {
@@ -918,8 +966,57 @@ const getOrderById = (orderHash) =>
     ),
   )
 
-const broadcastTransaction = (transaction) =>
-  tryServers(MINTLAYER_ENDPOINTS.POST_TRANSACTION, transaction)
+const broadcastTransaction = (transaction, network) => {
+  if (network !== 'mainnet' && network !== 'testnet')
+    throw new Error('Expected the signed Mintlayer transaction network')
+  if (
+    typeof transaction !== 'string' ||
+    !/^(?:[0-9a-fA-F]{2})+$/.test(transaction)
+  ) {
+    throw new Error('Expected signed Mintlayer transaction hex')
+  }
+  return tryServers(MINTLAYER_ENDPOINTS.POST_TRANSACTION, transaction, network)
+}
+
+// SDK 1.0.38's built-in provider hardcodes Core v2 paths, including its
+// startup chain tip. Route it through the same network-scoped adapter as the UI.
+export const createMintlayerSdkProvider = (network) => {
+  const fixedNetwork = getNetwork(network)
+  const get = async (endpoint) =>
+    JSON.parse(await tryServers(endpoint, null, fixedNetwork))
+  const encode = encodeURIComponent
+  return {
+    getChainTip: () => get('/chain/tip'),
+    getAddress: (id) => get(`/address/${encode(id)}`),
+    getAddressDelegations: (id) => get(`/address/${encode(id)}/delegations`),
+    getAddressTokenAuthority: (id) =>
+      get(`/address/${encode(id)}/token-authority`),
+    getToken: (id) => get(`/token/${encode(id)}`),
+    getNft: (id) => get(`/nft/${encode(id)}`),
+    getOrder: (id) => get(`/order/${encode(id)}`),
+    getOrders: () => get('/order'),
+    getPoolDelegations: (id) => get(`/pool/${encode(id)}/delegations`),
+    getDelegation: (id) => get(`/delegation/${encode(id)}`),
+    getTransaction: (id) => get(`/transaction/${encode(id)}`),
+    broadcastTransaction: async (tx) =>
+      JSON.parse(
+        await broadcastTransaction(
+          typeof tx === 'string' ? tx : tx.hex,
+          fixedNetwork,
+        ),
+      ),
+    getAccountUtxos: (ids, networkNumber) => {
+      if (networkNumber !== (fixedNetwork === 'testnet' ? 1 : 0)) {
+        throw new Error('Mismatched Mintlayer SDK network')
+      }
+      return batchRequestMintlayer({
+        ids,
+        type: MINTLAYER_ENDPOINTS.GET_ADDRESS_SPENDABLE_UTXO,
+        network: fixedNetwork,
+      })
+    },
+  }
+}
 
 const cancelAllRequests = () => {
   abortControllers.forEach((controller) => controller.abort())
@@ -927,13 +1024,17 @@ const cancelAllRequests = () => {
 }
 
 const getAllTokensData = async (networkType) => {
+  const selectedNetwork = getNetwork(networkType)
+  if (selectedNetwork === 'testnet' && getServicesAppKey(selectedNetwork)) {
+    throw unavailableTestnetRead()
+  }
   try {
-    const network = networkType === AppInfo.NETWORK_TYPES.MAINNET ? 0 : 1
+    const network = selectedNetwork === AppInfo.NETWORK_TYPES.MAINNET ? 0 : 1
     // The dex_tokens route lives at the proxy ROOT with a `network` query
     // selector (network=0 mainnet / 1 testnet) — it is NOT served under
     // /mintlayer/<network>/ (404), so derive the origin from the configured
     // server instead of reusing its network-prefixed path.
-    const server = getMintlayerServers(networkType)[0]
+    const server = getMintlayerServers(selectedNetwork)[0]
     const root = new URL(server).origin
     const response = await fetch(
       `${root}${MINTLAYER_ENDPOINTS.GET_BATCH_DEX_TOKENS}?network=${network}`,

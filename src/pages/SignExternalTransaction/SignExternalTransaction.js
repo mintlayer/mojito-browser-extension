@@ -156,10 +156,16 @@ const verifyHtlcSpendInput = async ({ input }) => {
       'The node returned a different transaction than the one being claimed.',
     )
   }
-  if (
-    !Number.isInteger(transaction.confirmations) ||
-    transaction.confirmations <= 0
-  ) {
+  const rawConfirmations = transaction.confirmations
+  // Core v2 returns a decimal string (or an empty string for pending).
+  // Services fixtures can carry a number. Neither may bypass the positive
+  // safe-integer check or be interpreted as exponent/hex/whitespace syntax.
+  const confirmations =
+    typeof rawConfirmations === 'string' &&
+    /^(?:0|[1-9][0-9]{0,15})$/.test(rawConfirmations)
+      ? Number(rawConfirmations)
+      : rawConfirmations
+  if (!Number.isSafeInteger(confirmations) || confirmations <= 0) {
     throw htlcSpendRefusal(
       'The transaction holding the HTLC output is not confirmed on chain yet.',
     )

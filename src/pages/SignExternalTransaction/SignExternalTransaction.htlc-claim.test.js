@@ -573,6 +573,16 @@ describe('SignTransactionPage — claiming an HTLC with the wallet secret', () =
         },
       ],
       [
+        'the transaction answer carries a pending confirmation string',
+        () => {
+          chainHoldsOutput({ confirmations: '' })
+          return {
+            state: claimRequest(htlcInput()),
+            error: /not confirmed on chain yet/,
+          }
+        },
+      ],
+      [
         'the transaction answer carries no confirmation count',
         () => {
           chainHoldsOutput({ confirmations: null })
@@ -740,7 +750,8 @@ describe('SignTransactionPage — claiming an HTLC with the wallet secret', () =
       [
         {
           txid: SOURCE_ID,
-          confirmations: 12,
+          // Core v2 serializes confirmed counts as decimal strings.
+          confirmations: '12',
           inputs: [],
           outputs: [variantHtlcOutput],
         },
