@@ -18,7 +18,7 @@ import {
 import { BrandPanel, ErrorBoundary } from '@BasicComponents'
 import { DeleteAccount } from '@ContainerComponents'
 import { isAbortError } from 'src/utils/Helpers/AbortError/AbortError'
-import { Client, MintlayerApiProvider } from '@mintlayer/sdk'
+import { Client } from '@mintlayer/sdk'
 
 import {
   HomePage,
@@ -62,7 +62,6 @@ import {
   MintlayerContext,
   SettingsContext,
 } from '@Contexts'
-import { EnvVars } from '@Constants'
 import { ML } from '@Cryptos'
 import { LocalStorageService } from '@Storage'
 import { Browser } from '@Browser'
@@ -141,23 +140,19 @@ const App = () => {
     }
   }
 
+  const hasMintlayerAddresses =
+    !!currentMlAddresses?.mlReceivingAddresses?.length
   useEffect(() => {
-    if (currentMlAddresses?.mlReceivingAddresses?.length > 0) {
+    setClient(null)
+  }, [networkType, hasMintlayerAddresses, setClient])
+
+  useEffect(() => {
+    let cancelled = false
+    if (hasMintlayerAddresses) {
       const initClient = async () => {
-        // The SDK's hardcoded fallback API server for mainnet is often
-        // unreachable, which fails the whole init ("Failed to fetch") and
-        // blocks connect approvals. Point it at the same servers the
-        // wallet's own Mintlayer API service uses instead.
-        const mlServers =
-          networkType === 'testnet'
-            ? EnvVars.TESTNET_MINTLAYER_SERVERS
-            : EnvVars.MAINNET_MINTLAYER_SERVERS
         const clientInstance = await Client.create({
           network: networkType,
-          apiProvider: new MintlayerApiProvider(
-            mlServers[0],
-            `${mlServers[0]}/batch`,
-          ),
+          apiProvider: Mintlayer.createMintlayerSdkProvider(networkType),
           accountProvider: new InMemoryAccountProvider(
             {
               addressesByChain: {
@@ -170,15 +165,21 @@ const App = () => {
             navigate,
           ),
         })
+        if (cancelled) return
         await clientInstance.connect()
-        setClient(clientInstance)
+        if (!cancelled) setClient(clientInstance)
       }
       initClient().catch((error) => {
-        console.error('Failed to initialize Mintlayer Connect SDK:', error)
+        if (!cancelled)
+          console.error('Failed to initialize Mintlayer Connect SDK:', error)
       })
+    }
+    return () => {
+      cancelled = true
     }
   }, [
     currentMlAddresses,
+    hasMintlayerAddresses,
     navigate,
     setClient,
     InMemoryAccountProvider,
