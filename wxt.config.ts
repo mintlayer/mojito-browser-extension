@@ -65,6 +65,7 @@ const envFiles: Record<string, string> = {
   development: '.env',
   staging: '.env.staging',
   production: '.env.production',
+  'babbage-operator': '.env.production',
 }
 
 const envDefine = (mode: string): Record<string, string> => {
@@ -172,6 +173,8 @@ export default defineConfig({
     buildManifest({
       browser: env.browser,
       version: process.env.npm_package_version ?? pkgVersion(),
+      operatorPreview:
+        env.browser === 'chrome' && env.mode === 'babbage-operator',
     }),
   aliases,
   vite: (env) => ({
@@ -191,6 +194,9 @@ export default defineConfig({
       // The page-world bundle (mojito.js) must not carry package.json
       // metadata (name/scripts/dependency list) just to read the version.
       __APP_VERSION__: JSON.stringify(pkgVersion()),
+      __BABBAGE_OPERATOR_BUILD__: JSON.stringify(
+        env.browser === 'chrome' && env.mode === 'babbage-operator',
+      ),
     },
     // Worker bundles run through their own plugin pipeline.
     worker: {

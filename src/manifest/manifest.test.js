@@ -64,6 +64,34 @@ describe('extension manifest (bridge integration contract)', () => {
   })
 
   describe('chromium', () => {
+    it('does not reuse an installed wallet identity for the Babbage operator preview', () => {
+      const exists = jest.spyOn(fs, 'existsSync').mockReturnValue(true)
+      const read = jest
+        .spyOn(fs, 'readFileSync')
+        .mockReturnValue('regular-extension-public-key')
+      try {
+        expect(
+          buildManifest({ browser: 'chrome', version: APP_VERSION }).key,
+        ).toBe('regular-extension-public-key')
+        const preview = buildManifest({
+          browser: 'chrome',
+          version: APP_VERSION,
+          operatorPreview: true,
+        })
+        expect(preview.key).toEqual(expect.any(String))
+        expect(preview.key).not.toBe('regular-extension-public-key')
+        read.mockReturnValue(preview.key)
+        expect(() =>
+          buildManifest({ browser: 'chrome', version: APP_VERSION }),
+        ).toThrow('The ordinary wallet cannot use the operator key')
+        expect(preview.version_name).toBe(
+          `${APP_VERSION} Babbage operator preview`,
+        )
+      } finally {
+        exists.mockRestore()
+        read.mockRestore()
+      }
+    })
     it('pins the Chrome Web Store extension ID via `key` when manifest-key.txt exists', () => {
       const keyPath = path.resolve(process.cwd(), 'manifest-key.txt')
       if (!fs.existsSync(keyPath)) {
