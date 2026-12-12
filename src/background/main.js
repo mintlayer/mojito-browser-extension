@@ -2,6 +2,24 @@
 /* global chrome */
 
 import { LOGIN_TIMEOUT_MINUTES } from '../utils/Constants/WalletLifecycle'
+import {
+  createBrowserDelegationAuth,
+  DEFAULT_WALLET_DELEGATION,
+  isDelegationLockLive,
+  publicConnectedSite,
+  readDelegationSession,
+  sameDelegationSession,
+} from '../services/WalletDelegation/browserAuth'
+import { createBrowserDelegationFlow } from '../services/WalletDelegation/browserFlow'
+import { readWalletDelegationGenesis } from '../services/WalletDelegation/core'
+import { parseDelegationIntent } from '../services/WalletDelegation/intent'
+import { isWalletDelegationEnabled } from '../services/WalletDelegation/network'
+import { unavailableDelegation } from '../services/WalletDelegation/outcomes'
+import {
+  captureDelegationRequest,
+  isDelegationRequesterLive,
+  popupSlotBusy,
+} from '../services/WalletDelegation/requests'
 
 /**
  * SECURITY CONTRACT — dApp connections are PERMISSION-LEVEL AUTHORIZATIONS.
@@ -34,9 +52,27 @@ import { LOGIN_TIMEOUT_MINUTES } from '../utils/Constants/WalletLifecycle'
  *   regression test (see src/background/main.test.js).
  */
 
-export const initBackground = () => {
+export const initBackground = ({
+  delegationEnabled = DEFAULT_WALLET_DELEGATION,
+  delegationOriginAllowed = () => true,
+  delegationRequest,
+} = {}) => {
   // Detect browser API (Chrome or Firefox)
   const api = typeof browser !== 'undefined' ? browser : chrome
+
+  let delegationStorageReady = false
+  if (Object.values(delegationEnabled).some(Boolean)) {
+    try {
+      void api.storage.local
+        .setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })
+        .then(() => {
+          delegationStorageReady = true
+        })
+        .catch(() => {})
+    } catch {
+      // No support for private extension storage: leave delegation unavailable.
+    }
+  }
 
   // One slot tracks the state of each approval surface: connect vs signing.
   // Approvals open in the browser side panel (panelMode) or, when the panel
@@ -48,6 +84,8 @@ export const initBackground = () => {
     id: false,
     opening: false,
     requestId: null,
+    origin: null,
+    delegation: null,
     panelMode: false,
     windowId: null,
     // overlap fallback popup while a panel approval is still pending
@@ -58,6 +96,11 @@ export const initBackground = () => {
 
   const popupSlot = createApprovalSlot()
   const connectSlot = createApprovalSlot()
+  const revokeDelegationApproval = (origin) => {
+    const state = popupSlot.delegation
+    if (state && (origin === undefined || origin === state.origin))
+      state.revoked = true
+  }
   let connectedSites = {}
   // The wallet's CURRENT network, as published by the wallet UI to
   // chrome.storage.local ('networkType'). `null` = not published yet (fresh
@@ -231,6 +274,73 @@ export const initBackground = () => {
     return grant.network === activeNetwork
   }
 
+  const readDelegationWallet = () =>
+    new Promise((resolve, reject) => {
+      api.storage.local.get(
+        [
+          'walletDelegationSession',
+          'walletLockAt',
+          'networkType',
+          'grantsRevokedAt',
+        ],
+        (values) => {
+          if (api.runtime.lastError)
+            return reject(new Error('Wallet session unavailable'))
+          resolve({
+            session: values?.walletDelegationSession,
+            network: normalizeNetwork(values?.networkType),
+            lockAt: values?.walletLockAt,
+            revokedAt: values?.grantsRevokedAt,
+          })
+        },
+      )
+    })
+
+  const delegationAuth = createBrowserDelegationAuth({
+    readWallet: readDelegationWallet,
+    readGrant: (origin) =>
+      hasLiveGrant(origin) ? connectedSites[origin] : null,
+    verifyGenesis: (network) =>
+      readWalletDelegationGenesis(network, delegationRequest),
+    enabled: delegationEnabled,
+  })
+
+  const delegationStorage = Object.fromEntries(
+    ['get', 'set'].map((method) => [
+      method,
+      (value) =>
+        new Promise((resolve, reject) => {
+          api.storage.local[method](value, (result) => {
+            if (api.runtime.lastError)
+              reject(new Error('Wallet delegation journal unavailable'))
+            else resolve(result)
+          })
+        }),
+    ]),
+  )
+  const delegationFlow = createBrowserDelegationFlow({
+    auth: delegationAuth,
+    storage: delegationStorage,
+    enabled: delegationEnabled,
+    request: delegationRequest,
+    requesterIsLive: (requester) => isDelegationRequesterLive(api, requester),
+    canDispatch: (state) => {
+      const { binding, requester } = state
+      const current = connectedSites[binding.origin]
+      const now = Date.now()
+      return (
+        !state.closed &&
+        !state.revoked &&
+        now < requester.deadline &&
+        activeNetwork === binding.network.kind &&
+        isDelegationLockLive(walletLockAt, now) &&
+        current?.timestamp === binding.grantTimestamp &&
+        current.timestamp <= now &&
+        sameDelegationSession(current.delegationSession, binding.session)
+      )
+    },
+  })
+
   // Grants from another network must never answer, not even from storage:
   // DELETE them (a fresh approval always overwrites/recreates the grant, so
   // deletion leaves no read path to stale addresses) and notify the sites'
@@ -316,6 +426,7 @@ export const initBackground = () => {
   }
   const revokeOrigins = (origins, done) => {
     for (const origin of origins) {
+      revokeDelegationApproval(origin)
       delete connectedSites[origin]
     }
     revocationPending = true
@@ -522,6 +633,7 @@ export const initBackground = () => {
       if (changes.networkType) {
         const next = normalizeNetwork(changes.networkType.newValue)
         if (next !== activeNetwork) {
+          revokeDelegationApproval()
           activeNetwork = next
           networkAdopted = true
           revokeGrantsFromOtherNetworks()
@@ -538,8 +650,19 @@ export const initBackground = () => {
             ? changes.walletLockAt.newValue
             : null
         lockMirrorAdopted = true
+        if (!isDelegationLockLive(walletLockAt, Date.now()))
+          revokeDelegationApproval()
         sweepRevokedGrants()
       }
+      if (
+        changes.walletDelegationSession &&
+        popupSlot.delegation &&
+        !sameDelegationSession(
+          changes.walletDelegationSession.newValue,
+          popupSlot.delegation.binding.session,
+        )
+      )
+        revokeDelegationApproval()
       // A revocation epoch lands here when a lock/logout stamps it — even
       // when the walletLocked message was lost (the worker observes the
       // durable write directly). The write is ADOPTED like the mirror's,
@@ -550,6 +673,11 @@ export const initBackground = () => {
             ? changes.grantsRevokedAt.newValue
             : null
         revocationEpochAdopted = true
+        if (
+          grantsRevokedAt !== null &&
+          popupSlot.delegation?.binding.grantTimestamp <= grantsRevokedAt
+        )
+          revokeDelegationApproval()
         sweepRevokedGrants()
       }
     })
@@ -626,6 +754,16 @@ export const initBackground = () => {
   // Fails a pending approval: clears the slot and answers the waiting dApp.
   const failSlot = (slot, error) => {
     const windowId = slot.panelMode ? slot.windowId : slot.id
+    const delegation = slot.delegation
+    if (delegation?.approving) {
+      // Closing a window is not evidence that a POST did not happen. Keep
+      // the response channel until the worker's claimed operation resolves.
+      void delegationFlow.cancel(delegation)
+      clearPendingRequest(windowId)
+      return
+    }
+    if (delegation?.timer) clearTimeout(delegation.timer)
+    slot.delegation = null
     slot.id = false
     slot.opening = false
     slot.panelMode = false
@@ -640,7 +778,42 @@ export const initBackground = () => {
     pendingResponses.delete(slot.requestId)
     slot.requestId = null
     clearPendingRequest(windowId)
+    if (delegation) {
+      const expired = error?.code === 'DELEGATION_EXPIRED'
+      if (expired && typeof windowId === 'number')
+        api.windows.remove?.(windowId, () => {
+          void api.runtime.lastError
+        })
+      // Automatic teardown is not an explicit wallet Decline.
+      respond?.({ error })
+      void delegationFlow.cancel(delegation)
+      return
+    }
     respond?.({ error })
+  }
+
+  const registerDelegation = (slot, request, admission) => {
+    if (!admission) return
+    const state = {
+      requestId: request.requestId,
+      origin: request.origin,
+      intent: request.intent,
+      ...admission,
+    }
+    state.timer = setTimeout(
+      () => {
+        if (slot.delegation === state)
+          failSlot(
+            slot,
+            errorOf(
+              'DELEGATION_EXPIRED',
+              'Delegation approval expired before sending',
+            ),
+          )
+      },
+      Math.max(0, state.requester.deadline - Date.now()),
+    )
+    slot.delegation = state
   }
 
   // Opens the approval in the browser side panel docked to the dApp's
@@ -656,6 +829,7 @@ export const initBackground = () => {
   ) => {
     const windowId = sender.tab.windowId
     slot.panelMode = true
+    slot.origin = request.origin
     slot.windowId = windowId
     slot.opening = true
     slot.requestId = request.requestId
@@ -730,7 +904,12 @@ export const initBackground = () => {
   // Chooses the approval surface: side panel for the dApp's window when the
   // browser supports it, popup window otherwise. Returns true while the
   // dApp's message channel stays open.
-  const openApprovalTarget = (slot, request, sendResponse, sender) => {
+  const openApprovalTarget = (
+    slot,
+    request,
+    sendResponse,
+    { sender, admission },
+  ) => {
     // SECURITY: route the approval by a background-generated opaque id, never
     // by the dApp-supplied requestId. Page request ids share one
     // attacker-chosen namespace across all origins: routing by them let a
@@ -745,12 +924,13 @@ export const initBackground = () => {
       ).join('')
 
     const canUsePanel =
+      request.action !== 'walletDelegate' &&
       Boolean(api.sidePanel?.open) &&
       sender?.tab?.id != null &&
       sender?.tab?.windowId != null
 
     if (!canUsePanel) {
-      return openPopupApproval(slot, request, sendResponse)
+      return openPopupApproval(slot, request, sendResponse, admission)
     }
 
     // One pending approval per window: connect and signing run in SEPARATE
@@ -857,8 +1037,8 @@ export const initBackground = () => {
 
   // Popup fallback: opens one approval window for the request and keeps the
   // dApp's message channel open until the wallet answers.
-  const openPopupApproval = (slot, request, sendResponse) => {
-    if (typeof slot.id === 'number' || slot.opening) {
+  const openPopupApproval = (slot, request, sendResponse, admission) => {
+    if (popupSlotBusy(slot)) {
       if (typeof slot.id === 'number') focusWindow(slot.id)
       sendResponse({
         error: errorOf(
@@ -870,6 +1050,8 @@ export const initBackground = () => {
     }
 
     slot.opening = true
+    slot.origin = request.origin
+    registerDelegation(slot, request, admission)
     slot.requestId = request.requestId
     pendingResponses.set(request.requestId, sendResponse)
 
@@ -882,17 +1064,36 @@ export const initBackground = () => {
         focused: true,
       },
       (win) => {
+        const createdWindowId = win?.id
+        if (slot.requestId !== request.requestId) {
+          void api.runtime.lastError
+          if (typeof createdWindowId === 'number')
+            api.windows.remove?.(createdWindowId, () => {
+              void api.runtime.lastError
+            })
+          return
+        }
         slot.opening = false
-        slot.id = win?.id ?? false
+        slot.id = createdWindowId ?? false
 
-        if (typeof slot.id !== 'number') {
+        if (typeof createdWindowId !== 'number') {
           failSlot(slot, errorOf('REQUEST_CANCELLED', 'Request cancelled'))
           return
         }
 
         // The window may have been closed while it was being created, in
         // which case onRemoved fired before the id was tracked.
-        api.windows.get(slot.id, (existing) => {
+        api.windows.get(createdWindowId, (existing) => {
+          if (
+            slot.requestId !== request.requestId ||
+            slot.id !== createdWindowId
+          ) {
+            void api.runtime.lastError
+            api.windows.remove?.(createdWindowId, () => {
+              void api.runtime.lastError
+            })
+            return
+          }
           if (api.runtime.lastError || !existing) {
             // check lastError: a failed lookup used to log
             // "Unchecked runtime.lastError" alongside the intended path
@@ -904,8 +1105,16 @@ export const initBackground = () => {
           // (a connect and a signing) and must never overwrite each other's
           // request — the popup approves what ITS window was opened for.
           api.storage.local.set(
-            { [pendingRequestKeyFor(slot.id)]: request },
+            { [pendingRequestKeyFor(createdWindowId)]: request },
             () => {
+              if (
+                slot.requestId !== request.requestId ||
+                slot.id !== createdWindowId
+              ) {
+                void api.runtime.lastError
+                clearPendingRequest(createdWindowId)
+                return
+              }
               if (api.runtime.lastError) {
                 console.error(
                   '[Mintlayer] Storage set error:',
@@ -974,6 +1183,18 @@ export const initBackground = () => {
   // Handle popup responses from the wallet UI
   const handlePopupResponse = (message) => {
     const { requestId, origin, result, error, method, windowId } = message
+    if (popupSlot.delegation?.requestId === requestId) return
+    const connectOwned =
+      connectSlot.requestId === requestId &&
+      connectSlot.origin === origin &&
+      typeof windowId === 'number' &&
+      (connectSlot.panelMode
+        ? windowId === connectSlot.windowId ||
+          windowId === connectSlot.popupWindowId
+        : windowId === connectSlot.id)
+    const delegationSession = connectOwned
+      ? readDelegationSession(message.delegationSession)
+      : null
     const respond = pendingResponses.get(requestId)
     pendingResponses.delete(requestId)
     // stop a still-running ack timer for this request — the decision is in
@@ -1017,6 +1238,7 @@ export const initBackground = () => {
     }
 
     if (method === 'connect' && origin) {
+      revokeDelegationApproval(origin)
       connectedSites[origin] = {
         // `address` is the network-keyed map for the injected SDK's
         // isConnected(); `addressesByChain` is what the @mintlayer/sdk
@@ -1026,6 +1248,7 @@ export const initBackground = () => {
         addressesByChain: result.addressesByChain,
         network: result.network,
         timestamp: Date.now(),
+        ...(delegationSession && { delegationSession }),
       }
       api.storage.local.set({ connectedSites }, () => {
         if (api.runtime.lastError) {
@@ -1046,8 +1269,65 @@ export const initBackground = () => {
     respond({ result, error })
   }
 
+  const delegationAction = (message, sender, sendResponse) => {
+    if (!delegationStorageReady || !isFromExtensionPage(sender)) return false
+    const state = popupSlot.delegation
+    const windowId = popupSlot.panelMode ? popupSlot.windowId : popupSlot.id
+    if (
+      !state ||
+      state.requestId !== message.requestId ||
+      typeof windowId !== 'number' ||
+      message.windowId !== windowId ||
+      (sender.tab?.windowId != null && sender.tab.windowId !== windowId)
+    ) {
+      sendResponse({ result: unavailableDelegation('SESSION_MISMATCH') })
+      return false
+    }
+    void (async () => {
+      let result
+      if (message.action === 'walletDelegationReview')
+        result = await delegationFlow.review(state, message)
+      else if (message.action === 'walletDelegationAuthorizeSigning')
+        result = await delegationFlow.authorizeSigning(state, message)
+      else if (message.action === 'walletDelegationApprove')
+        result = await delegationFlow.approve(state, message)
+      else result = await delegationFlow.cancel(state)
+      if (
+        result?.status &&
+        (result.code !== 'DELEGATION_BUSY' ||
+          (!state.preparing && !state.approving)) &&
+        popupSlot.delegation === state
+      ) {
+        const publicResult = { ...result }
+        delete publicResult.walletRecovery
+        pendingResponses.get(state.requestId)?.({ result: publicResult })
+        pendingResponses.delete(state.requestId)
+        failSlot(popupSlot, errorOf('REQUEST_CANCELLED', 'Request cancelled'))
+      }
+      sendResponse({ result })
+    })().catch(() =>
+      sendResponse({
+        error: errorOf(
+          'DELEGATION_BUILD_UNVERIFIED',
+          'Wallet delegation could not be verified',
+        ),
+      }),
+    )
+    return true
+  }
+
   const processMessage = (message, sender, sendResponse) => {
     const origin = getRequestOrigin(sender)
+
+    if (
+      [
+        'walletDelegationReview',
+        'walletDelegationAuthorizeSigning',
+        'walletDelegationApprove',
+        'walletDelegationReject',
+      ].includes(message.action)
+    )
+      return delegationAction(message, sender, sendResponse)
 
     // Wallet-UI-only actions. These must be checked before dApp requests:
     // approval messages also carry a method field.
@@ -1087,6 +1367,7 @@ export const initBackground = () => {
         return false
       }
 
+      revokeDelegationApproval(targetOrigin)
       delete connectedSites[targetOrigin]
       api.storage.local.set({ connectedSites }, () => {
         if (api.runtime.lastError) {
@@ -1109,6 +1390,7 @@ export const initBackground = () => {
     // grants on the next boot.
     if (message.action === 'walletLocked') {
       if (!isFromExtensionPage(sender)) return false
+      revokeDelegationApproval()
       revokeAllGrants(sendResponse)
       return true
     }
@@ -1147,7 +1429,7 @@ export const initBackground = () => {
       // in case the sweep was missed) is treated as absent, so the dApp
       // gets a FRESH approval flow instead of the stale session.
       if (hasLiveGrant(origin)) {
-        sendResponse({ result: connectedSites[origin] })
+        sendResponse({ result: publicConnectedSite(connectedSites[origin]) })
         return false
       }
 
@@ -1166,7 +1448,84 @@ export const initBackground = () => {
           action: 'connect',
         },
         sendResponse,
+        { sender },
+      )
+    } else if (message.method === 'getCapabilities') {
+      const hasParams =
+        message.params != null &&
+        (typeof message.params !== 'object' ||
+          Array.isArray(message.params) ||
+          Object.keys(message.params).length > 0)
+      if (
+        !delegationStorageReady ||
+        hasParams ||
+        sender.frameId > 0 ||
+        !sender.tab ||
+        !delegationOriginAllowed(origin)
+      ) {
+        sendResponse({ result: {} })
+        return false
+      }
+      void delegationAuth
+        .describe(origin)
+        .then((result) => sendResponse({ result }))
+      return true
+    } else if (message.method === 'delegate') {
+      if (
+        !delegationStorageReady ||
+        !sender.tab ||
+        sender.frameId > 0 ||
+        !delegationOriginAllowed(origin) ||
+        !isWalletDelegationEnabled(delegationEnabled, activeNetwork)
+      ) {
+        sendResponse({
+          result: unavailableDelegation('DELEGATION_UNSUPPORTED'),
+        })
+        return false
+      }
+      let intent
+      try {
+        intent = parseDelegationIntent(message.params)
+      } catch {
+        sendResponse({
+          result: unavailableDelegation('INVALID_DELEGATION_INTENT'),
+        })
+        return false
+      }
+      if (intent.network.kind !== activeNetwork) {
+        sendResponse({ result: unavailableDelegation('NETWORK_MISMATCH') })
+        return false
+      }
+      if (!isDelegationLockLive(walletLockAt, Date.now())) {
+        sendResponse({ result: unavailableDelegation('WALLET_LOCKED') })
+        return false
+      }
+      const admission = captureDelegationRequest(
         sender,
+        connectedSites[origin],
+        {
+          origin,
+          network: intent.network,
+          token: message.delegationToken,
+        },
+      )
+      if (!hasLiveGrant(origin) || !admission) {
+        sendResponse({ result: unavailableDelegation('SESSION_MISMATCH') })
+        return false
+      }
+      return openApprovalTarget(
+        popupSlot,
+        { action: 'walletDelegate', origin, intent },
+        (response) => {
+          // A competing request did not acquire the approval surface; all
+          // other transport errors stay ambiguous to the dApp.
+          sendResponse(
+            response.error?.code === 'REQUEST_IN_PROGRESS'
+              ? { result: unavailableDelegation('DELEGATION_BUSY') }
+              : response,
+          )
+        },
+        { sender, admission },
       )
     } else if (message.method === 'signTransaction') {
       if (!connectedSites[origin]) {
@@ -1192,7 +1551,7 @@ export const initBackground = () => {
           network: connectedSites[origin]?.network,
         },
         sendResponse,
-        sender,
+        { sender },
       )
     } else if (message.method === 'signChallenge') {
       if (!connectedSites[origin]) {
@@ -1215,12 +1574,13 @@ export const initBackground = () => {
           network: connectedSites[origin]?.network,
         },
         sendResponse,
-        sender,
+        { sender },
       )
     } else if (message.method === 'version') {
       sendResponse({ result: api.runtime.getManifest().version })
     } else if (message.method === 'disconnect') {
       if (connectedSites[origin]) {
+        revokeDelegationApproval(origin)
         delete connectedSites[origin]
         api.storage.local.set({ connectedSites }, () => {
           if (api.runtime.lastError) {

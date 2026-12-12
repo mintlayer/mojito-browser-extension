@@ -33,20 +33,41 @@ const EXTENSION_CSP = [
   `style-src-elem ${quoted('self')}`,
 ].join('; ')
 
+// Public SPKI exclusively for unpacked operator builds. The private key is not retained.
+const OPERATOR_CHROME_KEY =
+  'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzfJhQLxmI57Fl8wPLfKJ3Ok0gRKZtR3iqVJx2pDFt42vrBib+MCMw64aUXyEEl0Ae6gguwVOaVf0P62IZUQBp1gk/B51QHSXnwJ4UrhqrsgD92Tt9TWF6HrALkDBHbNSlOCGOcUW9vhdaobxUz0JoK/ud165HImjFsOA2kIz3Ka+TVrEo7Jqan0auLRX/ehM2x36OPIFnWsmfGQSykm6GeCnBPOh/KposdsNcwrHS8REwweHWysdQW5Mac/lmOpB1cyY90xqTVlK7x6pO+sd9jtlzdL9KX2awGQfiBozrhyMnZDYqWZC4tNOvewfa9qAM46cNrTkk1vEyTONNacxawIDAQAB'
+
 const chromeKey = () => {
   const keyPath = path.resolve(rootDir, 'manifest-key.txt')
-  return fs.existsSync(keyPath)
+  const key = fs.existsSync(keyPath)
     ? fs.readFileSync(keyPath, 'utf8').trim()
     : undefined
+  if (key === OPERATOR_CHROME_KEY)
+    throw new Error('The ordinary wallet cannot use the operator key')
+  return key
 }
 
-export const buildManifest = ({ browser, version }) => {
+export const buildManifest = ({
+  browser,
+  version,
+  operatorPreview = false,
+}) => {
   const isFirefox = browser === 'firefox'
+  const key = isFirefox
+    ? undefined
+    : operatorPreview
+      ? OPERATOR_CHROME_KEY
+      : chromeKey()
 
   const manifest = {
     manifest_version: 3,
-    name: 'Mojito - A Mintlayer Wallet',
+    name: operatorPreview
+      ? 'Mojito - Babbage operator preview'
+      : 'Mojito - A Mintlayer Wallet',
     version,
+    ...(operatorPreview && {
+      version_name: `${version} Babbage operator preview`,
+    }),
     description:
       'Mojito is a non-custodial decentralized crypto wallet that lets you send and receive BTC and ML from any other address.',
     homepage_url: 'https://www.mintlayer.org/',
@@ -129,7 +150,7 @@ export const buildManifest = ({ browser, version }) => {
       : {
           // `key` keeps the Chrome Web Store extension ID (and thus the
           // extension storage) stable across unpacked builds.
-          ...(chromeKey() ? { key: chromeKey() } : {}),
+          ...(key ? { key } : {}),
           permissions: ['scripting', 'storage', 'sidePanel'],
           host_permissions: [
             'https://mojito-api.mintlayer.org/*',

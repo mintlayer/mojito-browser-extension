@@ -67,6 +67,7 @@ import { ML } from '@Cryptos'
 import { LocalStorageService } from '@Storage'
 import { Browser } from '@Browser'
 
+import { WalletDelegationApproval } from '../../pages/WalletDelegationApproval'
 import { useOwnPendingRequestListener } from './useOwnPendingRequestListener'
 
 import '@Assets/styles/fonts.css'
@@ -297,6 +298,17 @@ const App = () => {
       })
     }
 
+    if (action === 'walletDelegate') {
+      const route = '/wallet/delegation-approval'
+      const data = { request: pendingRequest }
+      if (!accountUnlocked) {
+        setNextAfterUnlock({ route, state: data })
+        return
+      }
+      navigate(route, { state: data })
+      return
+    }
+
     if (action === 'signTransaction') {
       if (pendingRequest.data.chain === 'bitcoin') {
         if (!accountUnlocked) {
@@ -443,6 +455,10 @@ const App = () => {
               <Route
                 path="/wallet/:coinType/sign-external-transaction"
                 element={<SignExternalTransactionPage />}
+              />
+              <Route
+                path="/wallet/delegation-approval"
+                element={<WalletDelegationApproval />}
               />
               <Route
                 path="/wallet/Mintlayer/sign-internal-transaction"

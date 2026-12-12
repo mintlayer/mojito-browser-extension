@@ -130,7 +130,7 @@ describe('AccountProvider lock/logout notifications', () => {
     // swept at the worker's next boot immediately — never a fresh
     // 30-minute mirror TTL for revoked-bound grants. The next unlock
     // re-stamps the mirror fresh before any new grant can exist.
-    expect(mockStampWalletLock).toHaveBeenCalledWith(expect.any(Number))
+    expect(mockStampWalletLock).toHaveBeenCalledWith(expect.any(Number), null)
     const [stampedAt] = mockStampWalletLock.mock.calls[0]
     expect(stampedAt).toBeLessThanOrEqual(
       Date.now() - loginTimeoutMinutes * 60 * 1000,
@@ -161,7 +161,7 @@ describe('AccountProvider lock/logout notifications', () => {
     expect(mockRemoveItem).toHaveBeenCalledWith('unlockedAccount')
     // the stamp is the durable witness (survives a lost notify) and carries
     // the ORIGINAL pagehide timestamp, not now
-    expect(mockStampWalletLock).toHaveBeenCalledWith(logoutDate)
+    expect(mockStampWalletLock).toHaveBeenCalledWith(logoutDate, null)
     // stamped BEFORE the notify: the mirror is durable before the best-effort
     // message leaves the page (same ordering as logout)
     expect(mockStampWalletLock.mock.invocationCallOrder[0]).toBeLessThan(
@@ -196,7 +196,7 @@ describe('AccountProvider lock/logout notifications', () => {
     // open, unlocked wallet is live, and a NUMBER stamp keeps aging if the
     // session is later hard-killed without a pagehide (never a permanent
     // null the worker could never sweep across restarts)
-    expect(mockStampWalletLock).toHaveBeenCalledWith(logoutDate)
+    expect(mockStampWalletLock).toHaveBeenCalledWith(logoutDate, null)
   })
 
   it('a registry without an idle clock fails closed: locks and notifies', () => {
@@ -241,7 +241,14 @@ describe('AccountProvider lock/logout notifications', () => {
     // not sweep the new session's grants, and a hard kill (no pagehide)
     // leaves an AGING stamp the worker sweeps after the lock deadline —
     // never a permanent null
-    expect(mockStampWalletLock).toHaveBeenCalledWith(stored.logoutDate)
+    expect(stored.delegationSession).toEqual({
+      accountId: 'acc-1',
+      epoch: expect.stringMatching(/^[0-9a-f-]{36}$/),
+    })
+    expect(mockStampWalletLock).toHaveBeenCalledWith(
+      stored.logoutDate,
+      stored.delegationSession,
+    )
     // the stamp lands BEFORE the registry write: a page killed between the
     // two writes must not leave the previous session's EXPIRED mirror
     // witnessing against the new session's grants at the next worker boot
@@ -272,7 +279,10 @@ describe('AccountProvider lock/logout notifications', () => {
     expect(stored.logoutDate).toEqual(expect.any(Number))
     // the mirror carries the SAME timestamp the registry was stamped with —
     // the worker applies the same 30-minute constant to it
-    expect(mockStampWalletLock).toHaveBeenLastCalledWith(stored.logoutDate)
+    expect(mockStampWalletLock).toHaveBeenLastCalledWith(
+      stored.logoutDate,
+      null,
+    )
     expect(mockNotifyWalletLocked).not.toHaveBeenCalled()
     // a pagehide (live session keeping its stamp current) is not a
     // revocation either: no epoch
@@ -322,7 +332,10 @@ describe('AccountProvider open-page inactivity auto-lock', () => {
     expect(mockRemoveItem).toHaveBeenCalledWith('unlockedAccount')
     // the mirror carries the ORIGINAL idle clock, not the lock moment —
     // it is already expired, so the worker sweeps grants immediately
-    expect(mockStampWalletLock).toHaveBeenCalledWith(mountTime - 5 * 60 * 1000)
+    expect(mockStampWalletLock).toHaveBeenCalledWith(
+      mountTime - 5 * 60 * 1000,
+      null,
+    )
     expect(mockStampWalletLock.mock.invocationCallOrder[0]).toBeLessThan(
       mockNotifyWalletLocked.mock.invocationCallOrder[0],
     )
@@ -389,7 +402,10 @@ describe('AccountProvider open-page inactivity auto-lock', () => {
     })
 
     expect(mockRemoveItem).toHaveBeenCalledWith('unlockedAccount')
-    expect(mockStampWalletLock).toHaveBeenCalledWith(mountTime - 31 * 60 * 1000)
+    expect(mockStampWalletLock).toHaveBeenCalledWith(
+      mountTime - 31 * 60 * 1000,
+      null,
+    )
     expect(mockNotifyWalletLocked).toHaveBeenCalledTimes(1)
     expect(getValue().addresses).toBe('')
   })
@@ -408,7 +424,10 @@ describe('AccountProvider open-page inactivity auto-lock', () => {
     // registry's accrued idle clock (a NUMBER, never null)
     expect(unlocked).toBe(true)
     expect(mockNotifyWalletLocked).not.toHaveBeenCalled()
-    expect(mockStampWalletLock).toHaveBeenCalledWith(mountTime - 20 * 60 * 1000)
+    expect(mockStampWalletLock).toHaveBeenCalledWith(
+      mountTime - 20 * 60 * 1000,
+      null,
+    )
 
     // 9 more minutes: still inside the window, no lock
     act(() => {
@@ -425,6 +444,7 @@ describe('AccountProvider open-page inactivity auto-lock', () => {
     expect(mockRemoveItem).toHaveBeenCalledWith('unlockedAccount')
     expect(mockStampWalletLock).toHaveBeenLastCalledWith(
       mountTime - 20 * 60 * 1000,
+      null,
     )
     expect(mockNotifyWalletLocked).toHaveBeenCalledTimes(1)
   })
@@ -491,7 +511,10 @@ describe('AccountProvider open-page inactivity auto-lock', () => {
     expect(registryStore.get(registryKey).logoutDate).toBe(
       mountTime + 61 * 1000,
     )
-    expect(mockStampWalletLock).toHaveBeenLastCalledWith(mountTime + 61 * 1000)
+    expect(mockStampWalletLock).toHaveBeenLastCalledWith(
+      mountTime + 61 * 1000,
+      null,
+    )
 
     // a throttle-SUPPRESSED activity persists nothing and must not stamp
     // the mirror either — the mirror only ever moves with the registry
@@ -502,7 +525,10 @@ describe('AccountProvider open-page inactivity auto-lock', () => {
       window.dispatchEvent(new Event('keydown'))
     })
     expect(mockSetItem).toHaveBeenCalledTimes(1)
-    expect(mockStampWalletLock).toHaveBeenLastCalledWith(mountTime + 61 * 1000)
+    expect(mockStampWalletLock).toHaveBeenLastCalledWith(
+      mountTime + 61 * 1000,
+      null,
+    )
     // an activity refresh is a liveness mirror write only — never an epoch
     expect(mockStampGrantsRevoked).not.toHaveBeenCalled()
   })

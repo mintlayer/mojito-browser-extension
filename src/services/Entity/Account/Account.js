@@ -417,6 +417,39 @@ const getPasswordWithPasskey = async (id) => {
 
 // Unlocks with the passkey-wrapped password: returns the same unlocked
 // account the password path returns.
+// Scoped delegation never decrypts another chain's key or runs address discovery.
+const unlockDelegationRoot = async (id, password, network) => {
+  if (network !== 'testnet' && network !== 'mainnet')
+    throw new Error('Invalid network')
+  const account = await getAccount(id)
+  if (!account?.walletsToCreate?.includes('ml'))
+    throw new Error('Mintlayer wallet unavailable')
+  const prefix = network === 'testnet' ? 'mlTestnet' : 'mlMainnet'
+  const field =
+    network === 'testnet'
+      ? 'encryptedMlTestnetPrivateKey'
+      : 'encryptedMlMainnetPrivateKey'
+  const { generateEncryptionKey, decryptSeed } = await loadAccountSubRoutines()
+  const { key } = await generateEncryptionKey({
+    password,
+    salt: account.salt,
+    version: getAccountVersion(account),
+  })
+  try {
+    const root = await decryptSeed({
+      data: account.seed[field],
+      iv: account.iv[`${prefix}PrivKeyIv`],
+      tag: account.tag[`${prefix}PrivKeyTag`],
+      key,
+    })
+    if (!(root instanceof Uint8Array) || !root.length)
+      throw new Error('Mintlayer wallet unlock failed')
+    return root
+  } finally {
+    key?.fill?.(0)
+  }
+}
+
 const unlockAccountWithPasskey = async (id, { wallets } = {}) => {
   const blob = await getPasskeyBlob(id)
   if (!blob) throw new Error('PASSKEY_NOT_ENROLLED')
@@ -427,6 +460,7 @@ const unlockAccountWithPasskey = async (id, { wallets } = {}) => {
 export {
   saveAccount,
   unlockAccount,
+  unlockDelegationRoot,
   enrollPasskey,
   removePasskey,
   getPasskeyBlob,

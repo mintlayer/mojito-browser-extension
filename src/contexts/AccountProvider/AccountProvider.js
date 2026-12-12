@@ -54,11 +54,15 @@ const AccountProvider = ({ value: propValue, children }) => {
     // lock, and the fresh stamp keeps AGING if this session is hard-killed
     // with no pagehide (crash, OOM, power loss) instead of leaving a
     // permanent null the worker could never sweep across restarts.
-    stampWalletLock(logoutDate)
+    const epoch = globalThis.crypto?.randomUUID?.()
+    const delegationSession =
+      epoch && id ? { accountId: String(id), epoch } : null
+    stampWalletLock(logoutDate, delegationSession)
     const account = {
       addresses,
       id,
       name,
+      delegationSession,
       // The idle clock starts at unlock: an open page auto-locks after 30
       // minutes WITHOUT activity, and a page killed before any pagehide
       // still ages out — here and on reopen.
@@ -91,7 +95,7 @@ const AccountProvider = ({ value: propValue, children }) => {
   // whose approval timestamp is at or before the epoch.
   const lockWallet = (lockedAt) => {
     LocalStorageService.removeItem(accountRegistryName)
-    stampWalletLock(lockedAt)
+    stampWalletLock(lockedAt, null)
     stampGrantsRevoked()
     notifyWalletLocked()
   }
@@ -128,7 +132,7 @@ const AccountProvider = ({ value: propValue, children }) => {
       // pagehide-stamped mirror must not expire while an open, unlocked
       // wallet is live, and a NUMBER stamp (never null) keeps aging if
       // this session is later hard-killed without a pagehide.
-      stampWalletLock(logoutDate)
+      stampWalletLock(logoutDate, account.delegationSession ?? null)
       if (updateState) {
         setAddresses(account.addresses)
         setId(account.id)
@@ -148,7 +152,7 @@ const AccountProvider = ({ value: propValue, children }) => {
     LocalStorageService.setItem(accountRegistryName, account)
     // Mirror the stamp for the service worker: with no wallet page open it
     // is the only way it can observe the 30-minute auto-lock.
-    stampWalletLock(account.logoutDate)
+    stampWalletLock(account.logoutDate, account.delegationSession ?? null)
   }
 
   const verifyAccountsExistence = async () => {
@@ -198,7 +202,7 @@ const AccountProvider = ({ value: propValue, children }) => {
     // can never sweep grants for a live wallet — while a session killed
     // after this point still leaves an aging stamp the worker sweeps
     // across restarts.
-    stampWalletLock(now)
+    stampWalletLock(now, fresh.delegationSession ?? null)
     lastPersistedActivityRef.current = now
   }
 
@@ -207,6 +211,11 @@ const AccountProvider = ({ value: propValue, children }) => {
     addresses,
     accountName,
     setWalletInfo: unlockAccountAndSaveParams,
+    getDelegationSession: () => {
+      const session =
+        LocalStorageService.getItem(accountRegistryName)?.delegationSession
+      return session?.accountId === String(accountID) ? session : null
+    },
     isAccountUnlocked: checkAccountLockState,
     setLoginTimeoutLimit,
     logout,

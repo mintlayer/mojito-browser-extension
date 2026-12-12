@@ -27,6 +27,7 @@ export const initMojito = (appVersion) => {
     'connect',
     'signTransaction',
     'signChallenge',
+    'delegate',
     'disconnect',
   ])
   const timeoutForMethod = (method) =>
