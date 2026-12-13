@@ -90,6 +90,8 @@ export const buildManifest = ({ browser, version }) => {
             '*://localhost/*',
             '*://lovelace.explorer.mintlayer.org/*',
             'https://mojito-api.mintlayer.org/*',
+            'https://api.services.mintlayer.org/*',
+            'https://testnet-api.services.mintlayer.org/*',
             'https://price-feed-api.mintlayer.org/*',
             'https://rates-api.mintlayer.org/*',
           ],
@@ -133,6 +135,8 @@ export const buildManifest = ({ browser, version }) => {
           permissions: ['scripting', 'storage', 'sidePanel'],
           host_permissions: [
             'https://mojito-api.mintlayer.org/*',
+            'https://api.services.mintlayer.org/*',
+            'https://testnet-api.services.mintlayer.org/*',
             'https://price-feed-api.mintlayer.org/*',
             'https://rates-api.mintlayer.org/*',
           ],

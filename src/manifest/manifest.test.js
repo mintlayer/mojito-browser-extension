@@ -143,6 +143,8 @@ describe('extension manifest (bridge integration contract)', () => {
     // contract: no broader host access may be granted.
     const API_HOSTS = [
       'https://mojito-api.mintlayer.org/*',
+      'https://api.services.mintlayer.org/*',
+      'https://testnet-api.services.mintlayer.org/*',
       'https://price-feed-api.mintlayer.org/*',
       'https://rates-api.mintlayer.org/*',
     ]
@@ -167,7 +169,7 @@ describe('extension manifest (bridge integration contract)', () => {
       )
     })
 
-    it('chromium grants exactly the three API hosts, nothing more', () => {
+    it('chromium grants only the specific API hosts', () => {
       expect(chromium.host_permissions).toHaveLength(API_HOSTS.length)
       expect(chromium.host_permissions).toEqual(
         expect.arrayContaining(API_HOSTS),

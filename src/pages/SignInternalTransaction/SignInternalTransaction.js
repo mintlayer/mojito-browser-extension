@@ -260,7 +260,10 @@ export const SignTransactionPage = () => {
         },
       )
 
-      const result = await Mintlayer.broadcastTransaction(transactionHex)
+      const result = await Mintlayer.broadcastTransaction(
+        transactionHex,
+        networkName,
+      )
       setTransactionId(JSON.parse(result))
       handleUpodateInfo()
 

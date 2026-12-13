@@ -7,6 +7,7 @@ import esbuild from 'esbuild'
 import react from '@vitejs/plugin-react'
 import { nodePolyfills } from 'vite-plugin-node-polyfills'
 import { buildManifest } from './src/manifest/manifest.js'
+import { isServicesAppKey } from './src/services/API/Mintlayer/ServicesApi.js'
 
 // package.json version → manifest version (npm does not always set
 // npm_package_version when the CLI is invoked through npx).
@@ -89,6 +90,24 @@ const envDefine = (mode: string): Record<string, string> => {
       acc[key] = value
       return acc
     }, {})
+  // Only public, bundled extension-tier credentials belong in an extension.
+  // Other Services API keys must never be copied into the browser build.
+  for (const name of [
+    'MAINNET_MINTLAYER_SERVICES_APP_KEY',
+    'TESTNET_MINTLAYER_SERVICES_APP_KEY',
+  ]) {
+    const key = process.env[name] ?? parsed[name] ?? ''
+    if (key && !isServicesAppKey(key))
+      throw new Error(`${name} must be a public extension app key`)
+    parsed[name] = key
+  }
+  // Do not ship a partial Babbage migration. Missing reads must gain verified
+  // same-chain compatibility before a build may activate Testnet Services.
+  if (parsed.TESTNET_MINTLAYER_SERVICES_APP_KEY) {
+    throw new Error(
+      'Testnet Services API activation is blocked pending wallet read parity',
+    )
+  }
   return Object.fromEntries(
     Object.entries(parsed).map(([key, value]) => [
       `process.env.${key}`,
