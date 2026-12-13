@@ -22,6 +22,7 @@ export const sendPopupResponse = ({
   origin,
   result,
   error,
+  delegationSession,
 }) => {
   if (!runtime || !storage) return
 
@@ -49,6 +50,7 @@ export const sendPopupResponse = ({
           requestId,
           origin,
           windowId,
+          ...(delegationSession && { delegationSession }),
           ...(error ? { error } : { result }),
         },
         cleanup,
@@ -72,7 +74,7 @@ export const sendPopupResponse = ({
 // every registry write: unlock, throttled activity refresh, pagehide and
 // logout) or null (legacy/pre-fix writers only — the worker treats it as
 // 'no clock observed', i.e. never expired).
-export const stampWalletLock = (value) => {
+export const stampWalletLock = (value, delegationSession) => {
   if (!storage?.local) return
   // One bounded rewrite on any failure signal (runtime.lastError from the
   // set callback): a lost stamp is NOT self-healing at unlock — until the
@@ -84,7 +86,12 @@ export const stampWalletLock = (value) => {
   const write = () => {
     try {
       storage.local.set(
-        { walletLockAt: typeof value === 'number' ? value : null },
+        {
+          walletLockAt: typeof value === 'number' ? value : null,
+          ...(delegationSession !== undefined && {
+            walletDelegationSession: delegationSession,
+          }),
+        },
         () => {
           // reading lastError here acknowledges it for Chrome
           const failed = runtime?.lastError

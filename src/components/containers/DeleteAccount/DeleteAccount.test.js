@@ -222,7 +222,7 @@ describe('DeleteAccount delete → grant revocation (logout notify)', () => {
     expect(mockRemoveItem).toHaveBeenCalledWith('unlockedAccount')
     // the mirror lands BEFORE the notify: a lost message still gets the
     // grants swept on the worker's next boot
-    expect(mockStampWalletLock).toHaveBeenCalledWith(expect.any(Number))
+    expect(mockStampWalletLock).toHaveBeenCalledWith(expect.any(Number), null)
     expect(mockStampWalletLock.mock.invocationCallOrder[0]).toBeLessThan(
       mockNotifyWalletLocked.mock.invocationCallOrder[0],
     )
@@ -238,7 +238,7 @@ describe('DeleteAccount delete → grant revocation (logout notify)', () => {
 
     await waitFor(() => expect(mockNotifyWalletLocked).toHaveBeenCalledTimes(1))
     expect(mockDeleteAccount).toHaveBeenCalledWith('acc-1')
-    expect(mockStampWalletLock).toHaveBeenCalledWith(expect.any(Number))
+    expect(mockStampWalletLock).toHaveBeenCalledWith(expect.any(Number), null)
     // same mirror-before-notify parity as the happy path: a lost message
     // still gets the grants swept at the worker's next boot
     expect(mockStampWalletLock.mock.invocationCallOrder[0]).toBeLessThan(

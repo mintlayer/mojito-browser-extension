@@ -28,7 +28,7 @@ const UNKNOWN_WEBSITE = 'Unknown Website'
 
 export const ConnectionPage = () => {
   const { state: external_state } = useLocation()
-  const { addresses } = useContext(AccountContext)
+  const { addresses, getDelegationSession } = useContext(AccountContext)
   const { networkType } = useContext(SettingsContext)
 
   const state = external_state
@@ -110,11 +110,13 @@ export const ConnectionPage = () => {
       timestamp: Date.now(),
     }
 
+    const delegationSession = getDelegationSession?.()
     sendPopupResponse({
       method: 'connect',
       requestId: state?.request?.requestId,
       origin,
       result: sessionData,
+      ...(delegationSession && { delegationSession }),
     })
   }
 
