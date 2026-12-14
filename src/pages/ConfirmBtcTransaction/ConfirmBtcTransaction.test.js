@@ -31,7 +31,7 @@ jest.mock('@Entities', () => ({
     hasPasskey: jest.fn(),
     unlockAccount: jest.fn(),
     getAccount: jest.fn(),
-    getPasswordWithPasskey: jest.fn(),
+    unlockAccountWithPasskey: jest.fn(),
   },
 }))
 
@@ -339,16 +339,22 @@ describe('ConfirmBtcTransaction screen', () => {
     Electrum.broadcastTransaction.mockResolvedValue('{"txid":"confirmed-txid"}')
   })
 
-  const send = async (password = 'password') => {
-    fireEvent.click(screen.getByTestId('review-confirm'))
-    if (password) {
-      fireEvent.change(screen.getByPlaceholderText('Enter your password'), {
-        target: { value: password },
-      })
-    }
-    await act(async () => {
+  const openSheet = () => fireEvent.click(screen.getByTestId('review-confirm'))
+
+  const typePassword = (password) =>
+    fireEvent.change(screen.getByPlaceholderText('Enter your password'), {
+      target: { value: password },
+    })
+
+  const submit = () =>
+    act(async () => {
       fireEvent.click(screen.getByTestId('review-send'))
     })
+
+  const send = async (password = 'password') => {
+    openSheet()
+    if (password) typePassword(password)
+    await submit()
   }
 
   test('reviews the payment as the mobile wallet does', () => {
@@ -366,6 +372,16 @@ describe('ConfirmBtcTransaction screen', () => {
         'Transactions cannot be reversed. Check the address once more before you send.',
       ),
     ).toBeInTheDocument()
+  })
+
+  test('puts the totals and the warning beside the payment in the wide view', () => {
+    renderScreen()
+
+    expect(screen.getByTestId('btc-review')).toHaveClass('split')
+    const aside = screen.getByTestId('review-totals').closest('.aside')
+    expect(aside).toHaveTextContent('Transactions cannot be reversed.')
+    expect(aside).not.toHaveTextContent('tb1qrecipient')
+    expect(screen.getByText('tb1qrecipient').closest('.main')).not.toBeNull()
   })
 
   test('adds dollars on mainnet', () => {
@@ -494,18 +510,126 @@ describe('ConfirmBtcTransaction screen', () => {
     expect(location.pathname).toBe('/dashboard')
   })
 
-  test('unlocks with the passkey where there is one', async () => {
-    Account.hasPasskey.mockResolvedValue(true)
-    Account.getPasswordWithPasskey.mockResolvedValue('from-passkey')
-    renderScreen()
-    await act(async () => {})
-    await send()
+  describe('with a passkey', () => {
+    const KEYS = { btcAddressData: {}, btcHDWallet: {} }
 
-    expect(Account.unlockAccount).toHaveBeenCalledWith(
-      'btc-confirm-test-account',
-      'from-passkey',
-      { wallets: ['btc'] },
-    )
+    const openPasskeySheet = async () => {
+      renderScreen()
+      await act(async () => {})
+      openSheet()
+    }
+
+    const title = (name) => screen.getByRole('heading', { name })
+
+    const reopenSheet = () => {
+      fireEvent.click(
+        within(screen.getByTestId('btc-password-sheet')).getByRole('button', {
+          name: 'Cancel',
+        }),
+      )
+      openSheet()
+    }
+
+    beforeEach(() => {
+      Account.hasPasskey.mockResolvedValue(true)
+      Account.unlockAccountWithPasskey.mockResolvedValue({
+        btcPrivateKeys: KEYS,
+      })
+    })
+
+    test('confirms with the device, without a password', async () => {
+      await openPasskeySheet()
+
+      expect(title('Confirm with this device')).toBeInTheDocument()
+      expect(screen.getByTestId('passkey-hint')).toBeInTheDocument()
+      expect(
+        screen.queryByPlaceholderText('Enter your password'),
+      ).not.toBeInTheDocument()
+
+      await submit()
+
+      expect(Account.unlockAccountWithPasskey).toHaveBeenCalledWith(
+        'btc-confirm-test-account',
+        { wallets: ['btc'] },
+      )
+      expect(Account.unlockAccount).not.toHaveBeenCalled()
+      expect(BTCTransaction.buildTransaction).toHaveBeenCalledWith(
+        expect.objectContaining({ root: KEYS }),
+      )
+      expect(await screen.findByTestId('sent-screen')).toBeInTheDocument()
+    })
+
+    test('falls back to the password when the device says no', async () => {
+      Account.unlockAccountWithPasskey.mockRejectedValue(
+        new Error('NotAllowedError'),
+      )
+      await openPasskeySheet()
+      await submit()
+
+      expect(screen.getByTestId('review-error')).toHaveTextContent(
+        'Passkey unlock failed — use your password instead.',
+      )
+      expect(title('Confirm with your password')).toBeInTheDocument()
+      expect(Electrum.broadcastTransaction).not.toHaveBeenCalled()
+      expect(screen.getByTestId('review-send')).toHaveTextContent('Send')
+
+      typePassword('typed')
+      await submit()
+
+      expect(Account.unlockAccount).toHaveBeenCalledWith(
+        'btc-confirm-test-account',
+        'typed',
+        { wallets: ['btc'] },
+      )
+      expect(Account.unlockAccountWithPasskey).toHaveBeenCalledTimes(1)
+      expect(await screen.findByTestId('sent-screen')).toBeInTheDocument()
+    })
+
+    test('takes the password when asked to', async () => {
+      BTCTransaction.calculateBtcTransactionFee.mockResolvedValueOnce(1)
+      await openPasskeySheet()
+      await submit()
+      expect(screen.getByTestId('review-error')).toHaveTextContent(
+        'Fee changed since approval.',
+      )
+      expect(screen.getByTestId('passkey-hint')).toBeInTheDocument()
+
+      fireEvent.click(screen.getByTestId('use-password'))
+
+      expect(screen.getByTestId('review-error')).toBeEmptyDOMElement()
+      expect(title('Confirm with your password')).toBeInTheDocument()
+
+      await submit()
+      expect(screen.getByTestId('review-error')).toHaveTextContent(
+        'Password must be set.',
+      )
+
+      typePassword('typed')
+      await submit()
+
+      expect(Account.unlockAccountWithPasskey).not.toHaveBeenCalled()
+      expect(Account.unlockAccount).toHaveBeenCalledWith(
+        'btc-confirm-test-account',
+        'typed',
+        { wallets: ['btc'] },
+      )
+    })
+
+    test('asks the device again once the sheet is opened again', async () => {
+      Account.unlockAccountWithPasskey.mockRejectedValueOnce(new Error('no'))
+      await openPasskeySheet()
+      await submit()
+      expect(
+        screen.getByPlaceholderText('Enter your password'),
+      ).toBeInTheDocument()
+
+      reopenSheet()
+
+      expect(screen.getByTestId('passkey-hint')).toBeInTheDocument()
+      expect(screen.getByTestId('review-error')).toBeEmptyDOMElement()
+      await submit()
+      expect(await screen.findByTestId('sent-screen')).toBeInTheDocument()
+    })
   })
 
   test('forgets a passkey answer that comes after it closed', async () => {
@@ -516,7 +640,7 @@ describe('ConfirmBtcTransaction screen', () => {
     const { unmount } = renderScreen()
     unmount()
     await act(async () => answer(true))
-    expect(Account.getPasswordWithPasskey).not.toHaveBeenCalled()
+    expect(Account.unlockAccountWithPasskey).not.toHaveBeenCalled()
   })
 
   test.each([

@@ -65,3 +65,24 @@ test('leaves the note out when there is none', () => {
   expect(screen.getByTestId('done').querySelector('.note')).toBeNull()
   expect(screen.getByTestId('open')).toHaveFocus()
 })
+
+test('keeps the tile apart from the words so they can sit side by side', () => {
+  render(
+    <SuccessScreen
+      title="Sent"
+      message="On its way."
+      dataTestId="done"
+      actions={[{ label: 'Back', onClick: jest.fn(), dataTestId: 'back' }]}
+    />,
+  )
+
+  const visual = screen.getByTestId('success-tile').parentElement as HTMLElement
+  const text = screen.getByRole('heading', { name: 'Sent' })
+    .parentElement as HTMLElement
+  expect(visual).toHaveClass('visual')
+  expect(text).toHaveClass('text')
+  expect(visual.nextElementSibling).toBe(text)
+  expect(within(text).getByText('On its way.')).toBeInTheDocument()
+  expect(screen.getByTestId('back').parentElement).toHaveClass('footer')
+  expect(screen.getByTestId('done').firstElementChild).toHaveClass('layout')
+})

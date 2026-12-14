@@ -49,6 +49,18 @@ const SettingsPage = ({ unlocked }: SettingsPageProps) => {
     },
   ]
 
+  const sectionsOf = (list: typeof groups) =>
+    list.map((group) =>
+      group.visible ? (
+        <Settings.SettingsSection
+          key={group.key}
+          title={group.title}
+        >
+          {group.rows}
+        </Settings.SettingsSection>
+      ) : null,
+    )
+
   return (
     <PageWrapper className={styles.pageWrapper}>
       <div
@@ -56,16 +68,18 @@ const SettingsPage = ({ unlocked }: SettingsPageProps) => {
         data-testid="settings-page"
       >
         <h1 className={styles.title}>Settings</h1>
-        {groups.map((group) =>
-          group.visible ? (
-            <Settings.SettingsSection
-              key={group.key}
-              title={group.title}
-            >
-              {group.rows}
-            </Settings.SettingsSection>
-          ) : null,
-        )}
+        <div
+          className={styles.column}
+          data-testid="settings-column"
+        >
+          {sectionsOf(groups.slice(0, 2))}
+        </div>
+        <div
+          className={styles.column}
+          data-testid="settings-column"
+        >
+          {sectionsOf(groups.slice(2))}
+        </div>
       </div>
     </PageWrapper>
   )

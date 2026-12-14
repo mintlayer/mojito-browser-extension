@@ -154,3 +154,50 @@ test('opens and closes the menu', () => {
   })
   expect(value.setSliderMenuOpen).toHaveBeenCalledWith(false)
 })
+
+describe('in the wide view', () => {
+  const header = () => screen.getByTestId('header-container')
+
+  test.each([
+    '/dashboard',
+    '/activity',
+    '/staking',
+    '/settings',
+    '/wallet/Mintlayer/order-swap',
+  ])('leaves %s to the tab bar', (path) => {
+    renderHeader(path)
+    expect(header()).toHaveClass('wideBare')
+  })
+
+  test('leaves the receive page bare, as a tab page is', () => {
+    renderHeader('/receive')
+    expect(header()).toHaveClass('wideBare')
+  })
+
+  test('keeps the header on the receive page once the session is gone', () => {
+    renderHeader('/receive', { addresses: null })
+    expect(header()).not.toHaveClass('wideBare')
+  })
+
+  test('keeps the header on a page inside a section', () => {
+    renderHeader('/asset/Bitcoin')
+    expect(header()).not.toHaveClass('wideBare')
+  })
+
+  test('keeps the header while a tab page runs its own back step', () => {
+    renderHeader('/wallet/Mintlayer/order-swap', {
+      customBackAction: jest.fn(),
+    })
+    expect(header()).not.toHaveClass('wideBare')
+  })
+
+  test('keeps the header while the wallet is locked', () => {
+    renderHeader('/settings', { isAccountUnlocked: () => false })
+    expect(header()).not.toHaveClass('wideBare')
+  })
+
+  test('keeps the header once the session is gone', () => {
+    renderHeader('/settings', { addresses: null })
+    expect(header()).not.toHaveClass('wideBare')
+  })
+})

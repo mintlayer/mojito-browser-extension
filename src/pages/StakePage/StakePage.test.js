@@ -110,6 +110,21 @@ test('sums the delegations the way the mobile wallet does', () => {
   ).toBeInTheDocument()
 })
 
+test('puts the delegations beside the summary in the wide view', () => {
+  renderPage()
+
+  expect(screen.getByTestId('staking-page')).toHaveClass('split')
+  expect(screen.getByTestId('staking-page')).not.toHaveClass('centered')
+  const list = screen.getByTestId('staking-delegations')
+  expect(list).toHaveClass('delegations')
+  expect(list).toContainElement(screen.getByTestId('staking-count'))
+  expect(list).not.toContainElement(screen.getByTestId('create-delegation'))
+  expect(list.previousElementSibling).toHaveClass('summary')
+  expect(list.previousElementSibling).toContainElement(
+    screen.getByTestId('create-delegation'),
+  )
+})
+
 test('leaves money out on testnet and masks figures when hidden', () => {
   localStorage.setItem('hideBalances', 'true')
   renderPage({ network: 'testnet' })
@@ -206,6 +221,9 @@ test('invites a first delegation', () => {
   expect(screen.getByTestId('staking-empty')).toHaveTextContent(
     'Put your ML to work',
   )
+  expect(screen.getByTestId('staking-page')).toHaveClass('centered')
+  expect(screen.getByTestId('staking-page')).not.toHaveClass('split')
+  expect(screen.queryByTestId('staking-delegations')).not.toBeInTheDocument()
   fireEvent.click(screen.getByTestId('create-delegation'))
   expect(location.pathname).toBe('/wallet/Mintlayer/staking/create-delegation')
 })

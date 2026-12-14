@@ -29,8 +29,3 @@
   font: var(--mo-text-error);
   color: var(--mo-danger);
 }
-
-.message {
-  font: var(--mo-text-error);
-  color: var(--mo-accent);
-}

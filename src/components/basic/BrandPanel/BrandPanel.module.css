@@ -6,8 +6,9 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 38%;
+    width: 50%;
     flex-shrink: 0;
+    padding-bottom: calc(var(--space-4xl) * 2);
     background: var(--mo-hero);
     border-right: 1px solid var(--be-line-soft);
   }
@@ -15,10 +16,10 @@
 
 .blades {
   position: absolute;
-  left: -5%;
-  right: -5%;
+  left: 10%;
+  right: 10%;
   bottom: 0;
-  height: 42%;
+  height: 36%;
   pointer-events: none;
 }
 
@@ -32,34 +33,10 @@
   fill: var(--mo-blade);
 }
 
-.brandContent {
+.wordmark {
   position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-md);
-  padding: 0 var(--space-2xl);
-  margin-bottom: 18%;
-  text-align: center;
-}
-
-.brandLogo {
-  width: 52px;
-  height: 52px;
-  margin-bottom: var(--space-xs);
-}
-
-.brandLogo path {
-  fill: var(--mo-accent);
-}
-
-.brandTitle {
-  font: var(--mo-text-wordmark);
-  letter-spacing: var(--mo-tracking-wordmark);
+  overflow: visible;
+  font: var(--text-wordmark-split);
+  letter-spacing: var(--mo-tracking-wordmark-hero);
   color: var(--mo-word);
-}
-
-.brandSubtitle {
-  font: var(--mo-text-hero-sub);
-  color: var(--mo-ink-500);
 }

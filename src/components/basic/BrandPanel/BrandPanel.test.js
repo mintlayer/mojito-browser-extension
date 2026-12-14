@@ -2,18 +2,16 @@ import { render, screen } from '@testing-library/react'
 import BrandPanel from './BrandPanel'
 
 describe('BrandPanel', () => {
-  it('renders brand name and subtitle', () => {
+  it('renders the wordmark', () => {
     render(<BrandPanel />)
 
-    expect(screen.getByText('Mojito')).toBeInTheDocument()
-    expect(screen.getByText(/non-custodial/)).toBeInTheDocument()
-    expect(screen.getByText(/Mintlayer wallet/)).toBeInTheDocument()
+    expect(screen.getByTestId('brand-panel')).toHaveTextContent(/^Mojito$/)
   })
 
-  it('renders logo SVG', () => {
+  it('renders the blades behind the wordmark', () => {
     const { container } = render(<BrandPanel />)
 
-    const svgs = container.querySelectorAll('svg')
-    expect(svgs.length).toBe(2)
+    expect(container.querySelectorAll('svg')).toHaveLength(1)
+    expect(container.querySelector('[aria-hidden="true"] svg')).not.toBeNull()
   })
 })

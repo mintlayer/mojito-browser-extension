@@ -15,7 +15,7 @@ import {
   useNavigate,
 } from 'react-router'
 import { Mintlayer, ExchangeRates } from '@APIs'
-import { ConnectionErrorPopup, Header, Sidebar } from '@ComposedComponents'
+import { ConnectionErrorPopup, Header, TabBar } from '@ComposedComponents'
 import { BrandPanel, ErrorBoundary } from '@BasicComponents'
 import { DeleteAccount } from '@ContainerComponents'
 import { isAbortError } from 'src/utils/Helpers/AbortError/AbortError'
@@ -390,7 +390,6 @@ const App = () => {
 
   return (
     <>
-      <Sidebar />
       {!sessionActive && <BrandPanel />}
       <div className="app-content">
         <Header />
@@ -563,6 +562,7 @@ const App = () => {
             </Routes>
           </ErrorBoundary>
         </main>
+        {sessionActive && <TabBar />}
       </div>
     </>
   )

@@ -10,6 +10,8 @@ interface StepScreenProps {
   title: string
   subtitle?: ReactNode
   children?: ReactNode
+  aside?: ReactNode
+  split?: boolean
   actionLabel: string
   actionDisabled?: boolean
   actionTestId?: string
@@ -25,6 +27,8 @@ const StepScreen = ({
   title,
   subtitle,
   children,
+  aside,
+  split = false,
   actionLabel,
   actionDisabled = false,
   actionTestId = 'step-continue',
@@ -40,7 +44,7 @@ const StepScreen = ({
 
   return (
     <form
-      className={styles.screen}
+      className={`${styles.screen} ${split ? styles.split : ''}`}
       onSubmit={handleSubmit}
       noValidate
       data-testid={dataTestId}
@@ -53,9 +57,12 @@ const StepScreen = ({
         />
       </div>
       <div className={styles.body}>
-        <h1 className={styles.title}>{title}</h1>
-        {subtitle && <p className={styles.subtitle}>{subtitle}</p>}
-        {children}
+        <div className={styles.main}>
+          <h1 className={styles.title}>{title}</h1>
+          {subtitle && <p className={styles.subtitle}>{subtitle}</p>}
+          {children}
+        </div>
+        {aside && <div className={styles.aside}>{aside}</div>}
       </div>
       <div className={styles.footer}>
         {beforeAction}

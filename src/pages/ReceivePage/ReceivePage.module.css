@@ -11,6 +11,10 @@
   height: 100%;
   margin: 0 auto;
   animation: be-fade-in 400ms ease both;
+
+  @media screen and (min-width: 901px) {
+    max-width: none;
+  }
 }
 
 .scroll {
@@ -18,9 +22,28 @@
   min-height: 0;
   overflow-y: auto;
   padding: 20px 18px 30px;
+
+  @media screen and (min-width: 901px) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: safe center;
+    column-gap: var(--split-gap);
+    padding: var(--space-2xl) var(--split-gutter);
+  }
 }
 
-.scroll > * {
+.main,
+.details {
+  display: contents;
+
+  @media screen and (min-width: 901px) {
+    display: flex;
+    flex-direction: column;
+  }
+}
+
+.main > *,
+.details > * {
   flex-shrink: 0;
 }
 
@@ -41,6 +64,10 @@
   padding: 14px 16px;
   border: 1.5px solid var(--mo-border);
   border-radius: 20px;
+
+  @media screen and (min-width: 901px) {
+    margin-top: 0;
+  }
 }
 
 .addressLabel {

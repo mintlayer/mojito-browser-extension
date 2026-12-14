@@ -23,8 +23,72 @@
   overflow-y: auto;
 }
 
-:where(.body > *) {
+.main,
+.aside {
+  display: contents;
+}
+
+:where(.main > *, .aside > *) {
   flex-shrink: 0;
+}
+
+.split {
+  @media screen and (min-width: 901px) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'steps steps'
+      'main aside'
+      'main footer';
+    column-gap: var(--split-gap);
+    max-width: none;
+    padding: 0 var(--split-gutter);
+  }
+}
+
+.split .steps {
+  @media screen and (min-width: 901px) {
+    grid-area: steps;
+    padding: var(--space-2xl) 0 var(--space-2xs);
+  }
+}
+
+.split .body {
+  @media screen and (min-width: 901px) {
+    display: contents;
+  }
+}
+
+.split .main,
+.split .aside {
+  @media screen and (min-width: 901px) {
+    display: flex;
+    flex-direction: column;
+    justify-content: safe center;
+    min-height: 0;
+    padding: var(--space-xl) 0 var(--space-md);
+    overflow-y: auto;
+  }
+}
+
+.split .main {
+  @media screen and (min-width: 901px) {
+    grid-area: main;
+  }
+}
+
+.split .aside {
+  @media screen and (min-width: 901px) {
+    grid-area: aside;
+  }
+}
+
+.split .footer {
+  @media screen and (min-width: 901px) {
+    grid-area: footer;
+    padding: var(--space-lg) 0 30px;
+  }
 }
 
 .title {

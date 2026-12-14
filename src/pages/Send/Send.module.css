@@ -18,6 +18,10 @@
 
 .recentLabel {
   margin-top: 22px;
+
+  @media screen and (min-width: 901px) {
+    margin-top: 0;
+  }
 }
 
 .tiers {

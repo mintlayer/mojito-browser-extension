@@ -215,6 +215,17 @@ describe('the start', () => {
     await loaded()
   })
 
+  test('keeps the title above the trade so the wide view can row it with the steps', async () => {
+    renderPage()
+    await loaded()
+
+    const title = screen.getByRole('heading', { name: 'Swap' })
+    const trade = screen.getByTestId('swap-pay-box').parentElement
+    expect(trade).toHaveClass('trade')
+    expect(title.nextElementSibling).toBe(trade)
+    expect(trade).not.toContainElement(title)
+  })
+
   test('lists the open orders of the pair, best rate first', async () => {
     renderPage()
     await loaded()

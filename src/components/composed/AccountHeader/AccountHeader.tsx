@@ -1,3 +1,5 @@
+import { ReactNode } from 'react'
+
 import Icon from '../../basic/Icon/Icon'
 import NetworkBadge from '../../basic/NetworkBadge/NetworkBadge'
 import WalletAvatar from '../../basic/WalletAvatar/WalletAvatar'
@@ -11,6 +13,7 @@ interface AccountHeaderProps {
   hidden: boolean
   avatarVariant?: number
   onToggleHidden: () => void
+  children?: ReactNode
 }
 
 // The mobile wallet's header over the balance.
@@ -20,6 +23,7 @@ const AccountHeader = ({
   hidden,
   avatarVariant = 0,
   onToggleHidden,
+  children,
 }: AccountHeaderProps) => (
   <div
     className={styles.header}
@@ -34,6 +38,7 @@ const AccountHeader = ({
     </span>
     <NetworkBadge isTestnet={isTestnet} />
     <div className={styles.spacer} />
+    {children}
     <button
       type="button"
       className={styles.iconButton}

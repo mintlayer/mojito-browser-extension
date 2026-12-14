@@ -125,6 +125,42 @@ const toneOfChange = (percent) => {
 const holdingName = (name, isTestnet) =>
   isTestnet ? `${name} (Testnet)` : name
 
+const ALLOCATION_SLOTS = 4
+
+const formatShare = (share) =>
+  share < 0.01 ? '<1%' : `${Math.round(share * 100)}%`
+
+const allocationOf = (assets) => {
+  const valued = assets
+    .map(({ id, symbol, amount, price }) => ({
+      id,
+      label: symbol,
+      value: (amount || 0) * (price || 0),
+    }))
+    .filter(({ value }) => value > 0)
+    .sort((a, b) => b.value - a.value)
+  const total = valued.reduce((sum, { value }) => sum + value, 0)
+  const slices =
+    valued.length > ALLOCATION_SLOTS
+      ? [
+          ...valued.slice(0, ALLOCATION_SLOTS - 1),
+          {
+            id: 'other',
+            label: 'Other',
+            value: valued
+              .slice(ALLOCATION_SLOTS - 1)
+              .reduce((sum, { value }) => sum + value, 0),
+          },
+        ]
+      : valued
+  return slices.map(({ id, label, value }) => ({
+    id,
+    label,
+    share: value / total,
+    percent: formatShare(value / total),
+  }))
+}
+
 export {
   UNKNOWN_FIGURE,
   MASK_AMOUNT,
@@ -144,4 +180,5 @@ export {
   formatWorth,
   toneOfChange,
   holdingName,
+  allocationOf,
 }

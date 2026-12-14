@@ -78,7 +78,7 @@ const StakePage = () => {
   return (
     <PageWrapper className={styles.pageWrapper}>
       <div
-        className={styles.page}
+        className={`${styles.page} ${view.empty ? styles.centered : styles.split}`}
         data-testid="staking-page"
       >
         <div className={`${styles.scroll} ${styles.gutter}`}>
@@ -117,79 +117,86 @@ const StakePage = () => {
             </div>
           ) : (
             <>
-              <div className={styles.hero}>
-                <span className={styles.heroLabel}>Delegated</span>
-                <p
-                  className={styles.heroAmount}
-                  data-testid="staking-delegated"
-                >
-                  {view.delegated}
-                  <span className={styles.heroUnit}> ML</span>
-                </p>
-                {view.worth !== null && (
+              <div className={styles.summary}>
+                <div className={styles.hero}>
+                  <span className={styles.heroLabel}>Delegated</span>
                   <p
-                    className={styles.worth}
-                    data-testid="staking-worth"
+                    className={styles.heroAmount}
+                    data-testid="staking-delegated"
                   >
-                    {view.worth}
+                    {view.delegated}
+                    <span className={styles.heroUnit}> ML</span>
                   </p>
-                )}
+                  {view.worth !== null && (
+                    <p
+                      className={styles.worth}
+                      data-testid="staking-worth"
+                    >
+                      {view.worth}
+                    </p>
+                  )}
+                </div>
+
+                <div className={styles.stats}>
+                  <div className={styles.stat}>
+                    <span className={styles.statLabel}>Rewards earned</span>
+                    <span
+                      className={`${styles.statValue} ${styles.statAccent}`}
+                      data-testid="staking-rewards"
+                    >
+                      {view.rewards}
+                    </span>
+                  </div>
+                  <div className={styles.stat}>
+                    <span className={styles.statLabel}>Avg. APY</span>
+                    <span
+                      className={styles.statValue}
+                      data-testid="staking-apy"
+                    >
+                      {view.averageApy}
+                    </span>
+                  </div>
+                </div>
+
+                <Button
+                  onClickHandle={delegate}
+                  extraStyleClasses={[styles.wide]}
+                  dataTestId="create-delegation"
+                >
+                  Delegate more
+                  <Icon
+                    name="plus"
+                    size={17}
+                    stroke={2.2}
+                  />
+                </Button>
               </div>
 
-              <div className={styles.stats}>
-                <div className={styles.stat}>
-                  <span className={styles.statLabel}>Rewards earned</span>
-                  <span
-                    className={`${styles.statValue} ${styles.statAccent}`}
-                    data-testid="staking-rewards"
-                  >
-                    {view.rewards}
-                  </span>
-                </div>
-                <div className={styles.stat}>
-                  <span className={styles.statLabel}>Avg. APY</span>
-                  <span
-                    className={styles.statValue}
-                    data-testid="staking-apy"
-                  >
-                    {view.averageApy}
-                  </span>
-                </div>
-              </div>
-
-              <Button
-                onClickHandle={delegate}
-                extraStyleClasses={[styles.wide]}
-                dataTestId="create-delegation"
+              <div
+                className={styles.delegations}
+                data-testid="staking-delegations"
               >
-                Delegate more
-                <Icon
-                  name="plus"
-                  size={17}
-                  stroke={2.2}
-                />
-              </Button>
+                <div className={styles.listHead}>
+                  <span>My delegations</span>
+                  <span data-testid="staking-count">{view.count}</span>
+                </div>
 
-              <div className={styles.listHead}>
-                <span>My delegations</span>
-                <span data-testid="staking-count">{view.count}</span>
-              </div>
-
-              <div className={styles.list}>
-                {view.creating.map((card) => (
-                  <CreatingDelegationCard
-                    key={card.key}
-                    card={card}
-                  />
-                ))}
-                {view.cards.map((card) => (
-                  <DelegationCard
-                    key={card.key}
-                    delegation={card}
-                    onOpen={() => setOpened(card.key)}
-                    onAddStake={() => addStake(card.key)}
-                  />
-                ))}
+                <div className={styles.list}>
+                  {view.creating.map((card) => (
+                    <CreatingDelegationCard
+                      key={card.key}
+                      card={card}
+                    />
+                  ))}
+                  {view.cards.map((card) => (
+                    <DelegationCard
+                      key={card.key}
+                      delegation={card}
+                      onOpen={() => setOpened(card.key)}
+                      onAddStake={() => addStake(card.key)}
+                    />
+                  ))}
+                </div>
               </div>
             </>
           )}

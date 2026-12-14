@@ -10,7 +10,11 @@ import { UpdateButton, SliderMenu, Navigation } from '@ComposedComponents'
 import { AccountContext } from '@Contexts'
 import { useRouteUnlocked } from '@Hooks'
 
+import { isTabRoot } from '../TabBar/TabBar'
+
 import styles from './Header.module.css'
+
+const WIDE_BARE_PAGES = ['/receive']
 
 const Header = () => {
   const navigate = useNavigate()
@@ -48,6 +52,11 @@ const Header = () => {
   ].includes(location.pathname)
   // Onboarding welcome screen is self-contained in the new design: no chrome.
   const isBarePage = location.pathname === '/'
+  const isBareInWideView =
+    sessionActive &&
+    !customBackAction &&
+    (isTabRoot(location.pathname) ||
+      WIDE_BARE_PAGES.includes(location.pathname))
 
   const goBack = () => {
     if (isWalletPage) {
@@ -77,7 +86,7 @@ const Header = () => {
 
   return (
     <header
-      className={styles.header}
+      className={`${styles.header} ${isBareInWideView ? styles.wideBare : ''}`}
       data-testid="header-container"
     >
       <div className={noBackButton ? styles.invisible : ''}>

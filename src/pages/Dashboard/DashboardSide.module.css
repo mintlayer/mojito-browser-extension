@@ -1,0 +1,10 @@
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xl);
+}
+
+.cards {
+  display: flex;
+  gap: var(--space-sm);
+}

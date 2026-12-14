@@ -21,6 +21,8 @@ import SettingsAppearance from './Settings/SettingsAppearance/SettingsAppearance
 import SettingsLock from './Settings/SettingsLock/SettingsLock.tsx'
 import SettingsHideBalances from './Settings/SettingsHideBalances/SettingsHideBalances.tsx'
 
+import TransactionView from './TransactionView/TransactionView'
+
 import SignMessage from './Message/SignMessage/SignMessage'
 import VerifyMessage from './Message/VerifyMessage/VerifyMessage'
 
@@ -80,4 +82,5 @@ export {
   Settings,
   Message,
   SignTransaction,
+  TransactionView,
 }

@@ -7,16 +7,22 @@ import {
   Transactions,
 } from '@Helpers'
 import { MOCKS } from './mocks'
-import { Button, Error, Input, PageWrapper, TextLink } from '@BasicComponents'
-import { BeSheet, SentScreen } from '@ComposedComponents'
+import { Button, Error, PageWrapper, TextLink } from '@BasicComponents'
+import {
+  BeSheet,
+  ConfirmCredential,
+  SentScreen,
+  confirmTitle,
+} from '@ComposedComponents'
 import { SignTransaction } from '@ContainerComponents'
 import { Mintlayer } from '@APIs'
 
 import styles from './SignInternalTransaction.module.css'
-import { useState, useContext, useEffect } from 'react'
+import { useState, useContext } from 'react'
 import { Network } from '../../services/Crypto/Mintlayer/@mintlayerlib-js'
 
 import { AppInfo } from '@Constants'
+import { PASSKEY_FAILED, usePasskeyConfirm } from '@Hooks'
 import { Account } from '@Entities'
 import { ML } from '@Cryptos'
 import { AccountContext, SettingsContext, MintlayerContext } from '@Contexts'
@@ -33,19 +39,7 @@ export const SignTransactionPage = () => {
   // declaration is a temporal-dead-zone crash on every render.
   const { addresses, accountID } = useContext(AccountContext)
 
-  const [hasPasskey, setHasPasskey] = useState(false)
-
-  useEffect(() => {
-    if (!accountID) return
-    let cancelled = false
-    Account.hasPasskey(accountID).then((has) => {
-      if (!cancelled) setHasPasskey(has)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [accountID])
-  const [usePasswordEntry, setPasswordEntry] = useState(false)
+  const { passkeyMode, toPassword, toPasskey } = usePasskeyConfirm(accountID)
   const [sendingTransaction, setSendingTransaction] = useState(false)
   const [transactionId, setTransactionId] = useState(null)
   const [txErrorMessage, setTxErrorMessage] = useState(null)
@@ -121,10 +115,8 @@ export const SignTransactionPage = () => {
       } catch {
         // a passkey cancellation falls back to the password form
         if (usePasskey) {
-          setPasswordEntry(true)
-          setTxErrorMessage(
-            'Passkey unlock failed — use your password instead.',
-          )
+          toPassword()
+          setTxErrorMessage(PASSKEY_FAILED)
         } else {
           setTxErrorMessage('Incorrect password')
         }
@@ -238,6 +230,7 @@ export const SignTransactionPage = () => {
     setPassword('')
     setSendingTransaction(false)
     setTxErrorMessage('')
+    toPasskey()
     setIsModalOpen(false)
   }
 
@@ -247,10 +240,6 @@ export const SignTransactionPage = () => {
 
   const selectMock = (name) => {
     setSelectedMock(name)
-  }
-
-  const passwordChangeHandler = (value) => {
-    setPassword(value)
   }
 
   if (transactionId && !sendingTransaction) {
@@ -340,32 +329,22 @@ export const SignTransactionPage = () => {
       <BeSheet
         open={isModalOpen}
         onClose={sendingTransaction ? keepOpen : handleDecline}
-        title={
-          hasPasskey && !usePasswordEntry
-            ? 'Confirm with this device'
-            : 'Confirm with your password'
-        }
+        title={confirmTitle(passkeyMode)}
       >
         <div
           className={styles.sheet}
           data-testid="ml-password-sheet"
         >
-          {hasPasskey && !usePasswordEntry ? (
-            <p className={styles.passkeyHint}>
-              Confirm with this device (biometrics or screen lock).
-            </p>
-          ) : (
-            <Input
-              password
-              value={password}
-              onChangeHandle={(event) =>
-                passwordChangeHandler(event.target.value)
-              }
-              placeholder="Enter your password"
-              validity={txErrorMessage ? 'invalid' : null}
-              focus
-            />
-          )}
+          <ConfirmCredential
+            passkey={passkeyMode}
+            password={password}
+            onPasswordChange={setPassword}
+            onUsePassword={() => {
+              setTxErrorMessage('')
+              toPassword()
+            }}
+            invalid={Boolean(txErrorMessage)}
+          />
           <p
             className={styles.error}
             role={txErrorMessage ? 'alert' : undefined}
@@ -384,9 +363,7 @@ export const SignTransactionPage = () => {
             </Button>
             <Button
               onClickHandle={() =>
-                handleModalSubmit({
-                  usePasskey: hasPasskey && !usePasswordEntry,
-                })
+                handleModalSubmit({ usePasskey: passkeyMode })
               }
               extraStyleClasses={extraButtonStyles}
               disabled={sendingTransaction}

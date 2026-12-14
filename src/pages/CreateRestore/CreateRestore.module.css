@@ -1,6 +1,10 @@
 .pageWrapper {
   background: var(--mo-hero);
   padding: 0;
+
+  @media screen and (min-width: 901px) {
+    background: var(--mo-surface);
+  }
 }
 
 .page {
@@ -24,12 +28,23 @@
   max-width: var(--page-max-width);
   padding: 22px 28px 0;
   text-align: center;
+
+  @media screen and (min-width: 901px) {
+    align-items: flex-start;
+    max-width: none;
+    padding: 0 var(--split-gutter);
+    text-align: left;
+  }
 }
 
 .wordmark {
   font: var(--mo-text-wordmark-hero);
   letter-spacing: var(--mo-tracking-wordmark-hero);
   color: var(--mo-word);
+
+  @media screen and (min-width: 901px) {
+    display: none;
+  }
 }
 
 .title {
@@ -37,6 +52,12 @@
   letter-spacing: var(--mo-tracking-hero-title);
   color: var(--mo-ink-900);
   margin-top: 34px;
+
+  @media screen and (min-width: 901px) {
+    margin-top: 0;
+    font: var(--text-hero-title-split);
+    text-wrap: balance;
+  }
 }
 
 .subtitle {
@@ -44,6 +65,10 @@
   color: var(--mo-ink-500);
   max-width: 300px;
   margin-top: 12px;
+
+  @media screen and (min-width: 901px) {
+    max-width: 360px;
+  }
 }
 
 .actions {
@@ -53,6 +78,10 @@
   width: 100%;
   max-width: 320px;
   margin-top: 32px;
+
+  @media screen and (min-width: 901px) {
+    max-width: var(--split-column-width);
+  }
 }
 
 .actions .action {
@@ -72,7 +101,23 @@
   margin-top: 26px;
 }
 
+.trust > div {
+  @media screen and (min-width: 901px) {
+    justify-content: flex-start;
+  }
+}
+
 .footer {
   flex-shrink: 0;
   padding: 12px 34px 40px;
+
+  @media screen and (min-width: 901px) {
+    padding: 12px var(--split-gutter) 30px;
+  }
+}
+
+.footer p {
+  @media screen and (min-width: 901px) {
+    text-align: left;
+  }
 }

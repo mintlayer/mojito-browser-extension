@@ -116,6 +116,7 @@ jest.mock('@ComposedComponents', () => ({
         {children}
       </div>
     ) : null,
+  UpdateButton: () => <span data-testid="update-button" />,
 }))
 
 // eslint-disable-next-line import/first
@@ -558,4 +559,45 @@ test('treats a missing day statistic as no change', () => {
 
   expect(screen.getByTestId('balance-change')).toHaveTextContent('+0.00%')
   getStats.mockRestore()
+})
+
+describe('wide view side', () => {
+  test('splits the worth across the holdings', () => {
+    renderDashboard()
+
+    expect(
+      within(screen.getByTestId('allocation'))
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['ML94%', 'BTC6%'])
+  })
+
+  test('shows no split on testnet, where nothing has a price', () => {
+    renderDashboard({ networkType: 'testnet' })
+
+    expect(screen.queryByTestId('allocation')).not.toBeInTheDocument()
+    expect(screen.getByTestId('side-staking')).toBeInTheDocument()
+  })
+
+  test('sums up staking and locked coins of a Mintlayer wallet', () => {
+    renderDashboard()
+
+    expect(screen.getByTestId('side-staking')).toHaveTextContent('0 ML')
+    expect(screen.getByTestId('side-locked')).toHaveTextContent('0 ML')
+  })
+
+  test('offers no Mintlayer summary to a Bitcoin-only account', () => {
+    renderDashboard({ addresses: { btcAddresses: ADDRESSES.btcAddresses } })
+
+    expect(screen.queryByTestId('side-staking')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('side-locked')).not.toBeInTheDocument()
+  })
+
+  test('puts the refresh control in the wallet header', () => {
+    renderDashboard()
+
+    expect(
+      within(screen.getByTestId('account-header')).getByTestId('update-button'),
+    ).toBeInTheDocument()
+  })
 })

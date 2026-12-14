@@ -131,6 +131,7 @@ describe('ML', () => {
     renderPage({ state })
 
     expect(screen.getByLabelText('Step 2 of 3')).toBeInTheDocument()
+    expect(screen.getByTestId('send-amount-step')).toHaveClass('split')
     expect(screen.getByTestId('send-to')).toHaveTextContent('Totmt1q8k…u0cf')
     expect(fee()).toHaveTextContent('Network fee —')
     expect(review()).toBeDisabled()

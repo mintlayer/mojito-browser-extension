@@ -11,7 +11,7 @@ import SliderMenu from './SliderMenu/SliderMenu.tsx'
 import Navigation from './Navigation/Navigation.tsx'
 import CopyButton from './CopyButton/CopyButton'
 import AddressList from './AddressList/AddressList'
-import Sidebar from './Sidebar/Sidebar.tsx'
+import TabBar from './TabBar/TabBar.tsx'
 import BeSheet from './BeSheet/BeSheet'
 import TxRow from './TxRow/TxRow'
 import AssetRow from './AssetRow/AssetRow'
@@ -24,6 +24,9 @@ import ChoiceSheet from './ChoiceSheet/ChoiceSheet.tsx'
 
 import StepScreen from './StepScreen/StepScreen.tsx'
 import SecurityNote from './SecurityNote/SecurityNote.tsx'
+import ConfirmCredential, {
+  confirmTitle,
+} from './ConfirmCredential/ConfirmCredential.tsx'
 import SeedWordGrid from './SeedWordGrid/SeedWordGrid.tsx'
 import SeedPhrasePanel from './SeedPhrasePanel/SeedPhrasePanel.tsx'
 import WordBank from './WordBank/WordBank.tsx'
@@ -65,7 +68,7 @@ export {
   Navigation,
   CopyButton,
   AddressList,
-  Sidebar,
+  TabBar,
   BeSheet,
   TxRow,
   AssetRow,
@@ -77,6 +80,8 @@ export {
   ChoiceSheet,
   StepScreen,
   SecurityNote,
+  ConfirmCredential,
+  confirmTitle,
   SeedWordGrid,
   SeedPhrasePanel,
   WordBank,

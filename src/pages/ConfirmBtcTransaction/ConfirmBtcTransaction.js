@@ -1,19 +1,15 @@
 import { useLocation, useNavigate } from 'react-router'
 import { useState, useContext, useEffect } from 'react'
 import Decimal from 'decimal.js'
-import {
-  Button,
-  Input,
-  PageWrapper,
-  TextLink,
-  TokenBadge,
-} from '@BasicComponents'
+import { Button, PageWrapper, TextLink, TokenBadge } from '@BasicComponents'
 import {
   BeSheet,
+  ConfirmCredential,
   DetailCard,
   SecurityNote,
   SentScreen,
   StepScreen,
+  confirmTitle,
 } from '@ComposedComponents'
 import { AccountContext, BitcoinContext, SettingsContext } from '@Contexts'
 import { BTCTransaction } from '@Cryptos'
@@ -21,6 +17,7 @@ import { Account } from '@Entities'
 import { BTC as BTCHelper, Portfolio, Send } from '@Helpers'
 import { Electrum } from '@APIs'
 import { AppInfo } from '@Constants'
+import { PASSKEY_FAILED, usePasskeyConfirm } from '@Hooks'
 import { badgeOfAsset } from '../../components/basic/TokenBadge/TokenBadge'
 
 import styles from './ConfirmBtcTransaction.module.css'
@@ -40,17 +37,7 @@ const ConfirmBtcTransactionPage = () => {
   const [txErrorMessage, setTxErrorMessage] = useState(null)
 
   const { accountID, addresses } = useContext(AccountContext)
-  const [hasPasskey, setHasPasskey] = useState(false)
-
-  useEffect(() => {
-    let cancelled = false
-    Account.hasPasskey(accountID).then((has) => {
-      if (!cancelled) setHasPasskey(has)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [accountID])
+  const { passkeyMode, toPassword, toPasskey } = usePasskeyConfirm(accountID)
   const { unusedAddresses: unusedBtcAddresses, fetchAllData } =
     useContext(BitcoinContext)
   const { networkType } = useContext(SettingsContext)
@@ -105,11 +92,31 @@ const ConfirmBtcTransactionPage = () => {
     setPassword('')
     setSendingTransaction(false)
     setTxErrorMessage('')
+    toPasskey()
     setIsModalOpen(false)
   }
 
+  const switchToPassword = () => {
+    setTxErrorMessage('')
+    toPassword()
+  }
+
+  const unlockBtcKeys = async () => {
+    if (!passkeyMode) {
+      return Account.unlockAccount(accountID, password, { wallets: ['btc'] })
+    }
+    try {
+      return await Account.unlockAccountWithPasskey(accountID, {
+        wallets: ['btc'],
+      })
+    } catch {
+      toPassword()
+      throw new Error(PASSKEY_FAILED)
+    }
+  }
+
   const handleModalSubmit = async () => {
-    if (!password) {
+    if (!passkeyMode && !password) {
       setTxErrorMessage('Password must be set.')
       return
     }
@@ -158,14 +165,7 @@ const ConfirmBtcTransactionPage = () => {
         )
       }
 
-      const unwrappedPassword = hasPasskey
-        ? await Account.getPasswordWithPasskey(accountID)
-        : password
-      const { btcPrivateKeys } = await Account.unlockAccount(
-        accountID,
-        unwrappedPassword,
-        { wallets: ['btc'] },
-      )
+      const { btcPrivateKeys } = await unlockBtcKeys()
 
       // eslint-disable-next-line no-unused-vars
       const [__, transactionHex] = await BTCTransaction.buildTransaction({
@@ -213,10 +213,6 @@ const ConfirmBtcTransactionPage = () => {
 
   const goBackToWallet = async () => {
     navigate('/dashboard')
-  }
-
-  const passwordChangeHandler = (value) => {
-    setPassword(value)
   }
 
   useEffect(() => {
@@ -268,6 +264,42 @@ const ConfirmBtcTransactionPage = () => {
         onSubmit={handleApprove}
         actionTestId="review-confirm"
         dataTestId="btc-review"
+        split
+        aside={
+          <>
+            <div className={styles.totals}>
+              <DetailCard
+                dataTestId="review-totals"
+                rows={[
+                  {
+                    label: 'Amount',
+                    value: `${amountText} ${ticker}`,
+                    caption: fiatOf(amountFiat),
+                  },
+                  {
+                    label: 'Network fee',
+                    value: `${totalFeeCrypto} ${ticker}`,
+                    caption: feeFiatText
+                      ? `${fee} sat/vB · ${feeFiatText}`
+                      : `${fee} sat/vB`,
+                  },
+                  { label: 'Total', value: totalText, emphasis: true },
+                ]}
+              />
+            </div>
+
+            {isLowReward && (
+              <p className={styles.poolWarning}>
+                Please note: The pool you are using has a high cost per block
+                and/or margin ratio. This may result in lower rewards.
+              </p>
+            )}
+
+            <div className={styles.note}>
+              <SecurityNote text={WARNING} />
+            </div>
+          </>
+        }
         afterAction={
           <TextLink
             label="Cancel"
@@ -299,58 +331,23 @@ const ConfirmBtcTransactionPage = () => {
             },
           ]}
         />
-
-        <div className={styles.totals}>
-          <DetailCard
-            dataTestId="review-totals"
-            rows={[
-              {
-                label: 'Amount',
-                value: `${amountText} ${ticker}`,
-                caption: fiatOf(amountFiat),
-              },
-              {
-                label: 'Network fee',
-                value: `${totalFeeCrypto} ${ticker}`,
-                caption: feeFiatText
-                  ? `${fee} sat/vB · ${feeFiatText}`
-                  : `${fee} sat/vB`,
-              },
-              { label: 'Total', value: totalText, emphasis: true },
-            ]}
-          />
-        </div>
-
-        {isLowReward && (
-          <p className={styles.poolWarning}>
-            Please note: The pool you are using has a high cost per block and/or
-            margin ratio. This may result in lower rewards.
-          </p>
-        )}
-
-        <div className={styles.note}>
-          <SecurityNote text={WARNING} />
-        </div>
       </StepScreen>
 
       <BeSheet
         open={isModalOpen}
         onClose={sendingTransaction ? keepOpen : handleModalDecline}
-        title="Confirm with your password"
+        title={confirmTitle(passkeyMode)}
       >
         <div
           className={styles.sheet}
           data-testid="btc-password-sheet"
         >
-          <Input
-            password
-            value={password}
-            onChangeHandle={(event) =>
-              passwordChangeHandler(event.target.value)
-            }
-            placeholder="Enter your password"
-            validity={txErrorMessage ? 'invalid' : null}
-            focus
+          <ConfirmCredential
+            passkey={passkeyMode}
+            password={password}
+            onPasswordChange={setPassword}
+            onUsePassword={switchToPassword}
+            invalid={Boolean(txErrorMessage)}
           />
           <p
             className={styles.error}

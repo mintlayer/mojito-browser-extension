@@ -13,6 +13,7 @@ import {
   formatWorth,
   toneOfChange,
   holdingName,
+  allocationOf,
 } from './Portfolio'
 
 test('splits a fiat figure where the design changes size', () => {
@@ -158,4 +159,76 @@ test('counts with separators', () => {
 test('names a day by its date and month', () => {
   expect(formatDay(new Date(2026, 3, 4, 23, 59).getTime())).toBe('4 Apr')
   expect(formatDay(new Date(2025, 11, 31).getTime())).toBe('31 Dec')
+})
+
+describe('allocationOf', () => {
+  const asset = (symbol, amount, price) => ({
+    id: symbol,
+    symbol,
+    amount,
+    price,
+  })
+
+  test('splits the priced holdings by worth, largest first', () => {
+    expect(
+      allocationOf([asset('ML', 300, 0.5), asset('BTC', 0.01, 45000)]),
+    ).toEqual([
+      { id: 'BTC', label: 'BTC', share: 0.75, percent: '75%' },
+      { id: 'ML', label: 'ML', share: 0.25, percent: '25%' },
+    ])
+  })
+
+  test('leaves out holdings with no worth', () => {
+    expect(
+      allocationOf([
+        asset('ML', 10, 1),
+        asset('BTC', 1, undefined),
+        asset('USDT', undefined, 1),
+        asset('XYZ', 0, 2),
+      ]),
+    ).toEqual([{ id: 'ML', label: 'ML', share: 1, percent: '100%' }])
+  })
+
+  test('is empty when nothing has a price', () => {
+    expect(allocationOf([asset('ML', 10, undefined)])).toEqual([])
+    expect(allocationOf([])).toEqual([])
+  })
+
+  test('keeps four slices and folds the smallest into Other', () => {
+    const slices = allocationOf([
+      asset('A', 1, 40),
+      asset('B', 1, 30),
+      asset('C', 1, 20),
+      asset('D', 1, 6),
+      asset('E', 1, 4),
+    ])
+
+    expect(slices.map(({ label, percent }) => [label, percent])).toEqual([
+      ['A', '40%'],
+      ['B', '30%'],
+      ['C', '20%'],
+      ['Other', '10%'],
+    ])
+    expect(slices[3].id).toBe('other')
+  })
+
+  test('shows four holdings as they are', () => {
+    expect(
+      allocationOf([
+        asset('A', 1, 40),
+        asset('B', 1, 30),
+        asset('C', 1, 20),
+        asset('D', 1, 10),
+      ]).map(({ label }) => label),
+    ).toEqual(['A', 'B', 'C', 'D'])
+  })
+
+  test('marks a sliver under one percent', () => {
+    const [, sliver] = allocationOf([asset('A', 1, 995), asset('B', 1, 5)])
+
+    expect(sliver.percent).toBe('<1%')
+    expect(allocationOf([asset('A', 1, 99), asset('B', 1, 1)])[1].percent).toBe(
+      '1%',
+    )
+  })
 })

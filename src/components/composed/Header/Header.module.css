@@ -8,6 +8,12 @@
   border-bottom: 1px solid var(--mo-bar-border);
 }
 
+.wideBare {
+  @media screen and (min-width: 901px) {
+    display: none;
+  }
+}
+
 .logoWrapper {
   display: flex;
   justify-content: center;

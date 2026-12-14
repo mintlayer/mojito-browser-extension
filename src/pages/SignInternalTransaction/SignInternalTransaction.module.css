@@ -12,6 +12,19 @@
   height: 100%;
   margin: 0 auto;
   padding: 24px 24px 0;
+
+  @media screen and (min-width: 901px) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'title .'
+      'content .'
+      'content footer';
+    column-gap: var(--split-gap);
+    max-width: none;
+    padding: var(--space-2xl) var(--split-gutter) 0;
+  }
 }
 
 .signTransaction > * {
@@ -24,6 +37,10 @@
   font: var(--mo-text-h1);
   letter-spacing: var(--mo-tracking-h1);
   color: var(--mo-ink-900);
+
+  @media screen and (min-width: 901px) {
+    grid-area: title;
+  }
 }
 
 .signTransaction .signTxContent {
@@ -32,6 +49,11 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+
+  @media screen and (min-width: 901px) {
+    grid-area: content;
+    padding-bottom: 30px;
+  }
 }
 
 .signTransaction .signTxContent > * {
@@ -74,6 +96,10 @@
   flex-direction: column;
   gap: 10px;
   padding: 16px 0 30px;
+
+  @media screen and (min-width: 901px) {
+    grid-area: footer;
+  }
 }
 
 .sheet {
@@ -96,9 +122,4 @@
 
 .buttonSignTransaction {
   width: 100%;
-}
-
-.passkeyHint {
-  font: var(--mo-text-row-caption);
-  color: var(--mo-ink-500);
 }

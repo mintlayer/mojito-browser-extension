@@ -1,9 +1,10 @@
 import { useContext, useEffect, useState } from 'react'
 
-import { Button, Switch } from '@BasicComponents'
+import { Button, Switch, Toast } from '@BasicComponents'
 import { BeSheet, SettingsRow, TextField } from '@ComposedComponents'
 import { Account } from '@Entities'
 import { AccountContext } from '@Contexts'
+import { useHasPasskey, useToast } from '@Hooks'
 import * as Passkey from '../../../../services/Crypto/Passkey/Passkey'
 
 import styles from './SettingsPasskey.module.css'
@@ -54,12 +55,15 @@ const friendlyError = (e: unknown): string => {
 const SettingsPasskey = () => {
   const { accountID } = useContext(AccountContext)
   const [supported, setSupported] = useState<boolean | null>(null)
-  const [enrolled, setEnrolled] = useState(false)
+  const [changed, setChanged] = useState<{
+    id: unknown
+    enrolled: boolean
+  } | null>(null)
   const [password, setPassword] = useState('')
-  const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [open, setOpen] = useState(false)
+  const { toast, show } = useToast()
 
   useEffect(() => {
     Passkey.isSupported()
@@ -67,23 +71,23 @@ const SettingsPasskey = () => {
       .catch(() => setSupported(false))
   }, [])
 
-  const refreshEnrolled = () => {
-    if (!accountID) return
-    Account.getPasskeyBlob(accountID).then((blob) => setEnrolled(Boolean(blob)))
-  }
+  const stored = useHasPasskey(supported ? accountID : null)
+  const enrolled =
+    changed && changed.id === accountID ? changed.enrolled : stored
 
-  useEffect(() => {
-    if (supported) refreshEnrolled()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accountID, supported])
-
-  const run = async (action: () => Promise<unknown>) => {
+  const run = async (
+    action: () => Promise<unknown>,
+    done: string,
+    nowEnrolled: boolean,
+  ) => {
     setBusy(true)
     setError('')
-    setMessage('')
     try {
       await action()
       setPassword('')
+      setOpen(false)
+      setChanged({ id: accountID, enrolled: nowEnrolled })
+      show(done)
     } catch (e) {
       setError(friendlyError(e))
     } finally {
@@ -92,18 +96,18 @@ const SettingsPasskey = () => {
   }
 
   const enableHandle = () =>
-    run(async () => {
-      await Account.enrollPasskey(accountID, password)
-      setMessage('Passkey unlock enabled.')
-      refreshEnrolled()
-    })
+    run(
+      () => Account.enrollPasskey(accountID, password),
+      'Passkey unlock enabled.',
+      true,
+    )
 
   const removeHandle = () =>
-    run(async () => {
-      await Account.removePasskey(accountID, password)
-      setMessage('Passkey unlock removed.')
-      refreshEnrolled()
-    })
+    run(
+      () => Account.removePasskey(accountID, password),
+      'Passkey unlock removed.',
+      false,
+    )
 
   if (supported === null) return null
   if (!supported) return null
@@ -111,7 +115,6 @@ const SettingsPasskey = () => {
   const openSheet = () => {
     setPassword('')
     setError('')
-    setMessage('')
     setOpen(true)
   }
 
@@ -155,6 +158,8 @@ const SettingsPasskey = () => {
           </p>
           <TextField
             label="Password"
+            labelPosition="left"
+            placeHolder="Enter your password"
             password
             value={password}
             onChangeHandle={setPassword}
@@ -176,16 +181,14 @@ const SettingsPasskey = () => {
               {error}
             </p>
           )}
-          {message && (
-            <p
-              className={styles.message}
-              data-testid="passkey-message"
-            >
-              {message}
-            </p>
-          )}
         </div>
       </BeSheet>
+      {toast && (
+        <Toast
+          key={toast.key}
+          message={toast.message}
+        />
+      )}
     </div>
   )
 }

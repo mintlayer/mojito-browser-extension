@@ -80,70 +80,76 @@ const ReceivePage = () => {
         data-testid="receive-page"
       >
         <div className={styles.scroll}>
-          <ScreenTitle title="Receive" />
+          <div className={styles.main}>
+            <ScreenTitle title="Receive" />
 
-          <div className={styles.picker}>
-            <AssetPicker
-              {...selected}
-              onClick={() => setPicking(true)}
-            />
-          </div>
+            <div className={styles.picker}>
+              <AssetPicker
+                {...selected}
+                onClick={() => setPicking(true)}
+              />
+            </div>
 
-          {address ? (
-            <>
+            {address && (
               <div className={styles.qr}>
                 <QrCode
                   value={address}
                   size={QR_SIZE}
                 />
               </div>
+            )}
+          </div>
 
-              <div className={styles.addressCard}>
-                <span className={styles.addressLabel}>
-                  {Receive.addressLabel(chain.id, isTestnet)}
-                </span>
-                <span
-                  className={styles.address}
-                  data-testid="receive-address"
-                >
-                  {address}
-                </span>
-              </div>
+          <div className={styles.details}>
+            {address ? (
+              <>
+                <div className={styles.addressCard}>
+                  <span className={styles.addressLabel}>
+                    {Receive.addressLabel(chain.id, isTestnet)}
+                  </span>
+                  <span
+                    className={styles.address}
+                    data-testid="receive-address"
+                  >
+                    {address}
+                  </span>
+                </div>
 
-              <div className={styles.actions}>
-                <MiniAction
-                  icon="copy"
-                  label={copied ? 'Copied' : 'Copy'}
-                  stroke={1.8}
-                  onClick={copy}
-                  dataTestId="receive-copy"
-                />
-                {canShare && (
+                <div className={styles.actions}>
                   <MiniAction
-                    icon="share"
-                    label="Share"
+                    icon="copy"
+                    label={copied ? 'Copied' : 'Copy'}
                     stroke={1.8}
-                    onClick={share}
-                    dataTestId="receive-share"
+                    onClick={copy}
+                    dataTestId="receive-copy"
                   />
-                )}
-              </div>
+                  {canShare && (
+                    <MiniAction
+                      icon="share"
+                      label="Share"
+                      stroke={1.8}
+                      onClick={share}
+                      dataTestId="receive-share"
+                    />
+                  )}
+                </div>
 
-              <div className={styles.note}>
-                <SecurityNote
-                  icon="info"
-                  text={Receive.receiveNote(chain.id, isTestnet)}
-                />
-              </div>
-            </>
-          ) : (
-            <p
-              className={styles.waiting}
-              data-testid="receive-preparing"
-            >
-              {PREPARING}
-            </p>
-          )}
+                <div className={styles.note}>
+                  <SecurityNote
+                    icon="info"
+                    text={Receive.receiveNote(chain.id, isTestnet)}
+                  />
+                </div>
+              </>
+            ) : (
+              <p
+                className={styles.waiting}
+                data-testid="receive-preparing"
+              >
+                {PREPARING}
+              </p>
+            )}
+          </div>
         </div>
       </div>
 

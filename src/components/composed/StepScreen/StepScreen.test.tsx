@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, within } from '@testing-library/react'
 
 import StepScreen from './StepScreen'
 
@@ -79,4 +79,49 @@ test('keeps the page from reloading on submit', () => {
   const event = new Event('submit', { bubbles: true, cancelable: true })
   screen.getByTestId('step-screen').dispatchEvent(event)
   expect(event.defaultPrevented).toBe(true)
+})
+
+test('stays a single column unless asked to split', () => {
+  render(
+    <StepScreen
+      total={2}
+      current={1}
+      title="Send"
+      actionLabel="Continue"
+      onSubmit={jest.fn()}
+    >
+      <p>body</p>
+    </StepScreen>,
+  )
+
+  const form = screen.getByTestId('step-screen')
+  expect(form).toHaveClass('screen')
+  expect(form).not.toHaveClass('split')
+  expect(screen.getByText('body').parentElement).toHaveClass('main')
+  expect(form.querySelector('.aside')).toBeNull()
+})
+
+test('splits into a main column and an aside after it', () => {
+  render(
+    <StepScreen
+      total={2}
+      current={1}
+      title="Send"
+      actionLabel="Continue"
+      onSubmit={jest.fn()}
+      aside={<p>recent</p>}
+      split
+    >
+      <p>body</p>
+    </StepScreen>,
+  )
+
+  const form = screen.getByTestId('step-screen')
+  expect(form).toHaveClass('split')
+  const main = screen.getByText('body').parentElement as HTMLElement
+  const aside = screen.getByText('recent').parentElement as HTMLElement
+  expect(main).toHaveClass('main')
+  expect(aside).toHaveClass('aside')
+  expect(main.nextElementSibling).toBe(aside)
+  expect(within(main).getByRole('heading', { name: 'Send' })).toBeVisible()
 })

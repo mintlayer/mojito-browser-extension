@@ -166,38 +166,50 @@
   .screen {
     display: grid;
     grid-template-areas:
-      'steps steps'
+      'title steps'
       'trade orders'
       'foot orders';
-    grid-template-rows: auto auto 1fr;
+    grid-template-rows: min-content minmax(auto, 1fr) min-content;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    column-gap: 32px;
-    max-width: 960px;
+    column-gap: var(--split-gap);
+    max-width: none;
+    padding: var(--space-3xl) var(--split-gutter) var(--space-2xl);
+    overflow-y: auto;
   }
 
   .steps {
     grid-area: steps;
+    align-self: center;
+    justify-self: end;
+    width: 52px;
+    padding: 0;
   }
 
   .scroll {
     display: contents;
   }
 
+  .title {
+    grid-area: title;
+  }
+
   .trade {
     grid-area: trade;
-    padding: 18px 0 0 24px;
+    min-height: min-content;
   }
 
   .orders {
     grid-area: orders;
     min-height: 0;
-    padding: 18px 24px 24px 0;
     overflow-y: auto;
+  }
+
+  .ordersHead {
+    margin-top: 0;
   }
 
   .foot {
     grid-area: foot;
-    align-self: start;
-    padding: 8px 0 30px 24px;
+    padding: var(--space-lg) 0 0;
   }
 }

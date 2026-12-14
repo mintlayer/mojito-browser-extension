@@ -31,6 +31,8 @@ import TextLink from './TextLink/TextLink.tsx'
 import NetworkBadge from './NetworkBadge/NetworkBadge.tsx'
 import LockBadge from './LockBadge/LockBadge.tsx'
 import ChangeChip from './ChangeChip/ChangeChip.tsx'
+import AllocationBar from './AllocationBar/AllocationBar.tsx'
+import SummaryCard from './SummaryCard/SummaryCard.tsx'
 import TxStatusPill from './TxStatusPill/TxStatusPill.tsx'
 import MiniAction from './MiniAction/MiniAction.tsx'
 import PoolAvatar from './PoolAvatar/PoolAvatar.tsx'
@@ -72,6 +74,8 @@ export {
   NetworkBadge,
   LockBadge,
   ChangeChip,
+  AllocationBar,
+  SummaryCard,
   TxStatusPill,
   MiniAction,
   PoolAvatar,

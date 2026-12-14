@@ -9,6 +9,7 @@ import {
   AddWallet,
   TxRow,
   AssetRow,
+  UpdateButton,
 } from '@ComposedComponents'
 import { Wallet } from '@ContainerComponents'
 import { AccountContext, MintlayerContext, SettingsContext } from '@Contexts'
@@ -37,6 +38,7 @@ const { activityOf, transactionPath } = Transactions
 
 import { AppInfo } from '@Constants'
 
+import DashboardSide from './DashboardSide'
 import styles from './Dashboard.module.css'
 
 const RECENT_ACTIVITY_LIMIT = 10
@@ -357,14 +359,18 @@ const DashboardPage = () => {
         className={styles.page}
         data-testid="dashboard-page"
       >
-        <div className={styles.gutter}>
+        <div className={`${styles.gutter} ${styles.headerRow}`}>
           <AccountHeader
             name={accountName}
             isTestnet={isTestnet}
             hidden={hideBalance}
             avatarVariant={avatarVariant}
             onToggleHidden={() => setHideBalance(!hideBalance)}
-          />
+          >
+            <span className={styles.refresh}>
+              <UpdateButton />
+            </span>
+          </AccountHeader>
         </div>
 
         <div className={styles.scroll}>
@@ -399,6 +405,14 @@ const DashboardPage = () => {
               label="Stake"
               stroke={1.8}
               onClick={() => navigate('/staking')}
+            />
+          </div>
+
+          <div className={`${styles.gutter} ${styles.side}`}>
+            <DashboardSide
+              assets={[...coinAssets, ...tokenAssets]}
+              hidden={hideBalance}
+              mintlayer={coinAssets.some((a) => a.id === 'Mintlayer')}
             />
           </div>
 

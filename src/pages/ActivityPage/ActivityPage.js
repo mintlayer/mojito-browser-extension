@@ -2,10 +2,12 @@ import { useState, useContext } from 'react'
 import { useNavigate } from 'react-router'
 
 import { TxRow } from '@ComposedComponents'
-import { PageWrapper, Seg, Eyebrow } from '@BasicComponents'
-import { useBtcWalletInfo } from '@Hooks'
-import { MintlayerContext } from '@Contexts'
+import { TransactionView } from '@ContainerComponents'
+import { PageWrapper, Seg, Eyebrow, NetworkBadge } from '@BasicComponents'
+import { useBtcWalletInfo, useWideView } from '@Hooks'
+import { MintlayerContext, SettingsContext } from '@Contexts'
 import { Transactions } from '@Helpers'
+import { AppInfo } from '@Constants'
 const { activityOf, transactionPath } = Transactions
 
 import styles from './ActivityPage.module.css'
@@ -19,7 +21,10 @@ import styles from './ActivityPage.module.css'
  */
 const ActivityPage = () => {
   const [filter, setFilter] = useState('All')
+  const [picked, setPicked] = useState(null)
   const navigate = useNavigate()
+  const wide = useWideView()
+  const { networkType } = useContext(SettingsContext)
 
   const { transactions, tokenBalances, tokenMap } = useContext(MintlayerContext)
   const btcInfo = useBtcWalletInfo()
@@ -36,54 +41,84 @@ const ActivityPage = () => {
       filter === 'All' ||
       (filter === 'BTC' ? t.chain === 'Bitcoin' : t.chain === 'Mintlayer'),
   )
-  const openOf = (t) => {
-    const path = transactionPath(t)
-    return path ? () => navigate(path) : undefined
-  }
   const pending = list.filter((t) => t.status !== 'Confirmed')
   const history = list.filter((t) => t.status === 'Confirmed')
+  const openable = [...pending, ...history].filter(transactionPath)
+  const selected = wide
+    ? (openable.find((t) => transactionPath(t) === picked) ?? openable[0])
+    : undefined
+  const openOf = (t) => {
+    const path = transactionPath(t)
+    if (!path) return undefined
+    return wide ? () => setPicked(path) : () => navigate(path)
+  }
+  const rowOf = (t, i) => (
+    <div
+      key={i}
+      className={t === selected ? styles.selected : styles.row}
+    >
+      <TxRow t={{ ...t, onClick: openOf(t) }} />
+    </div>
+  )
 
   return (
     <PageWrapper className={styles.pageWrapper}>
-      <div className={styles.page}>
-        <div className={styles.header}>
-          <span className={styles.title}>Activity</span>
-          <Seg
-            value={filter}
-            options={['All', 'BTC', 'ML']}
-            onChange={setFilter}
-          />
-        </div>
-
-        {pending.length > 0 && (
-          <>
-            <Eyebrow>Pending</Eyebrow>
-            <div className={`${styles.card} ${styles.pendingCard}`}>
-              {pending.map((t, i) => (
-                <TxRow
-                  key={i}
-                  t={{ ...t, onClick: openOf(t) }}
+      <div
+        className={styles.page}
+        data-testid="activity-page"
+      >
+        <div className={styles.list}>
+          <div className={styles.header}>
+            <div className={styles.heading}>
+              <span className={styles.title}>Activity</span>
+              <span className={styles.network}>
+                <NetworkBadge
+                  isTestnet={networkType === AppInfo.NETWORK_TYPES.TESTNET}
                 />
-              ))}
+              </span>
             </div>
-          </>
-        )}
+            <Seg
+              value={filter}
+              options={['All', 'BTC', 'ML']}
+              onChange={setFilter}
+            />
+          </div>
 
-        <Eyebrow>History</Eyebrow>
-        <div className={styles.card}>
-          {history.length ? (
-            history.map((t, i) => (
-              <TxRow
-                key={i}
-                t={{ ...t, onClick: openOf(t) }}
-              />
-            ))
-          ) : (
-            <div className={styles.empty}>
-              No transactions — activity on the selected network shows here.
+          <div className={styles.rows}>
+            {pending.length > 0 && (
+              <>
+                <Eyebrow>Pending</Eyebrow>
+                <div className={`${styles.card} ${styles.pendingCard}`}>
+                  {pending.map(rowOf)}
+                </div>
+              </>
+            )}
+
+            <Eyebrow>History</Eyebrow>
+            <div className={styles.card}>
+              {history.length ? (
+                history.map(rowOf)
+              ) : (
+                <div className={styles.empty}>
+                  No transactions — activity on the selected network shows here.
+                </div>
+              )}
             </div>
-          )}
+          </div>
         </div>
+
+        {selected && (
+          <div
+            className={styles.detail}
+            data-testid="activity-detail"
+          >
+            <TransactionView
+              key={transactionPath(selected)}
+              chain={selected.chain}
+              txid={selected.hash}
+            />
+          </div>
+        )}
       </div>
     </PageWrapper>
   )

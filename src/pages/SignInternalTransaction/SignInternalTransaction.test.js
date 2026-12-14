@@ -517,7 +517,7 @@ describe('with a passkey', () => {
     fireEvent.click(screen.getByTestId('review-confirm'))
 
     expect(
-      screen.getByText('Confirm with this device (biometrics or screen lock).'),
+      screen.getByText('Use biometrics or your screen lock.'),
     ).toBeInTheDocument()
     expect(
       screen.queryByPlaceholderText('Enter your password'),
@@ -548,6 +548,49 @@ describe('with a passkey', () => {
 
     await send()
     expect(Account.unlockAccount).toHaveBeenCalledWith(7, 'secret', {
+      wallets: ['ml'],
+    })
+  })
+
+  test('asks the device again once the sheet is opened again', async () => {
+    Account.unlockAccountWithPasskey.mockRejectedValueOnce(new Error('no'))
+    renderPage()
+    await act(async () => {})
+    fireEvent.click(screen.getByTestId('review-confirm'))
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('review-send'))
+    })
+    expect(screen.getByPlaceholderText('Enter your password')).toBeVisible()
+
+    fireEvent.click(within(sheet()).getByRole('button', { name: 'Cancel' }))
+    fireEvent.click(screen.getByTestId('review-confirm'))
+
+    expect(
+      screen.getByRole('heading', { name: 'Confirm with this device' }),
+    ).toBeInTheDocument()
+    expect(error()).toBeEmptyDOMElement()
+  })
+
+  test('takes the password when asked to', async () => {
+    renderPage()
+    await act(async () => {})
+    fireEvent.click(screen.getByTestId('review-confirm'))
+
+    fireEvent.click(screen.getByTestId('use-password'))
+
+    expect(
+      screen.getByRole('heading', { name: 'Confirm with your password' }),
+    ).toBeInTheDocument()
+    expect(error()).toBeEmptyDOMElement()
+    fireEvent.change(screen.getByPlaceholderText('Enter your password'), {
+      target: { value: 'typed' },
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('review-send'))
+    })
+
+    expect(Account.unlockAccountWithPasskey).not.toHaveBeenCalled()
+    expect(Account.unlockAccount).toHaveBeenCalledWith(7, 'typed', {
       wallets: ['ml'],
     })
   })

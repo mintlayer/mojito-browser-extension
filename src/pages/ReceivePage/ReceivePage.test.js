@@ -196,3 +196,25 @@ test('shares the address where the browser can', async () => {
   expect(navigator.share).toHaveBeenCalledWith({ text: 'mtc1qfresh' })
   expect(navigator.share).toHaveBeenCalledTimes(2)
 })
+
+test('keeps the code beside the address details for the wide view', () => {
+  render(tree())
+
+  const main = screen.getByTestId('qr-code').closest('.main')
+  const details = screen.getByTestId('receive-address').closest('.details')
+  expect(main).toContainElement(
+    screen.getByRole('heading', { name: 'Receive' }),
+  )
+  expect(main).toContainElement(screen.getByTestId('asset-picker'))
+  expect(details).toContainElement(screen.getByTestId('receive-copy'))
+  expect(main.nextElementSibling).toBe(details)
+})
+
+test('waits for an address in the details column without a code', () => {
+  render(tree({ account: { addresses: {}, accountID: 'acc' }, mlUnused: {} }))
+
+  expect(screen.queryByTestId('qr-code')).not.toBeInTheDocument()
+  expect(screen.getByTestId('receive-preparing').parentElement).toHaveClass(
+    'details',
+  )
+})

@@ -9,7 +9,7 @@ jest.mock('@Entities', () => ({
   Account: {
     enrollPasskey: jest.fn(),
     removePasskey: jest.fn(),
-    getPasskeyBlob: jest.fn(),
+    hasPasskey: jest.fn(),
   },
   // AddWallet (pulled in through the @ComposedComponents barrel) also imports this
   AccountHelpers: {},
@@ -27,7 +27,7 @@ jest.mock('../../../../services/Crypto/Passkey/Passkey', () => ({
 const mockedPasskey = Passkey.isSupported as jest.Mock
 const mockedEnrollPasskey = Account.enrollPasskey as jest.Mock
 const mockedRemovePasskey = Account.removePasskey as jest.Mock
-const mockedGetPasskeyBlob = Account.getPasskeyBlob as jest.Mock
+const mockedHasPasskey = Account.hasPasskey as jest.Mock
 
 const renderComponent = () =>
   render(
@@ -51,7 +51,7 @@ const typePassword = async (password: string) => {
 beforeEach(() => {
   jest.clearAllMocks()
   mockedPasskey.mockResolvedValue(true)
-  mockedGetPasskeyBlob.mockResolvedValue(null)
+  mockedHasPasskey.mockResolvedValue(false)
 })
 
 describe('SettingsPasskey', () => {
@@ -64,7 +64,7 @@ describe('SettingsPasskey', () => {
 
       expect(mockedPasskey).toHaveBeenCalledTimes(1)
       expect(screen.queryByTestId('settings-passkey')).not.toBeInTheDocument()
-      expect(mockedGetPasskeyBlob).not.toHaveBeenCalled()
+      expect(mockedHasPasskey).not.toHaveBeenCalled()
     })
 
     it('renders nothing when the support check fails', async () => {
@@ -74,7 +74,7 @@ describe('SettingsPasskey', () => {
       await act(async () => {})
 
       expect(screen.queryByTestId('settings-passkey')).not.toBeInTheDocument()
-      expect(mockedGetPasskeyBlob).not.toHaveBeenCalled()
+      expect(mockedHasPasskey).not.toHaveBeenCalled()
     })
   })
 
@@ -90,6 +90,7 @@ describe('SettingsPasskey', () => {
       expect(row?.querySelectorAll('button')).toHaveLength(1)
 
       fireEvent.click(screen.getByText('Unlock with passkey'))
+      expect(screen.queryByTestId('toast')).not.toBeInTheDocument()
       expect(screen.queryByTestId('passkey-status')).not.toBeInTheDocument()
 
       fireEvent.click(toggle)
@@ -103,7 +104,7 @@ describe('SettingsPasskey', () => {
       expect(status).toHaveTextContent(
         'Passkey unlock is not set up for this account.',
       )
-      expect(mockedGetPasskeyBlob).toHaveBeenCalledWith('acc-1')
+      expect(mockedHasPasskey).toHaveBeenCalledWith('acc-1')
 
       const enableButton = screen.getByRole('button', {
         name: 'Enable passkey unlock',
@@ -124,7 +125,16 @@ describe('SettingsPasskey', () => {
       expect(enableButton).toBeEnabled()
     })
 
-    it('enrolls the passkey with the account id and typed password', async () => {
+    it('asks for the wallet password in its field', async () => {
+      await openPasskeySheet()
+
+      expect(await screen.findByTestId('input')).toHaveAttribute(
+        'placeholder',
+        'Enter your password',
+      )
+    })
+
+    it('enrolls the passkey, closes the sheet and turns the switch on', async () => {
       mockedEnrollPasskey.mockResolvedValue(undefined)
 
       await openPasskeySheet()
@@ -134,13 +144,68 @@ describe('SettingsPasskey', () => {
         screen.getByRole('button', { name: 'Enable passkey unlock' }),
       )
 
-      const message = await screen.findByTestId('passkey-message')
-      expect(message).toHaveTextContent('Passkey unlock enabled.')
+      expect(await screen.findByTestId('toast')).toHaveTextContent(
+        'Passkey unlock enabled.',
+      )
+      expect(screen.queryByTestId('passkey-status')).not.toBeInTheDocument()
+      await waitFor(() =>
+        expect(
+          screen.getByRole('switch', { name: 'Unlock with passkey' }),
+        ).toBeChecked(),
+      )
       expect(mockedEnrollPasskey).toHaveBeenCalledTimes(1)
       expect(mockedEnrollPasskey).toHaveBeenCalledWith(
         'acc-1',
         'wallet-password',
       )
+    })
+
+    it('shows the other wallet as it is stored after a switch', async () => {
+      mockedEnrollPasskey.mockResolvedValue(undefined)
+      const { rerender } = render(
+        <AccountContext.Provider value={{ accountID: 'acc-1' }}>
+          <SettingsPasskey />
+        </AccountContext.Provider>,
+      )
+      fireEvent.click(
+        await screen.findByRole('switch', { name: 'Unlock with passkey' }),
+      )
+      await typePassword('wallet-password')
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Enable passkey unlock' }),
+      )
+      await screen.findByTestId('toast')
+      expect(
+        screen.getByRole('switch', { name: 'Unlock with passkey' }),
+      ).toBeChecked()
+
+      rerender(
+        <AccountContext.Provider value={{ accountID: 'acc-2' }}>
+          <SettingsPasskey />
+        </AccountContext.Provider>,
+      )
+      await act(async () => {})
+
+      expect(mockedHasPasskey).toHaveBeenLastCalledWith('acc-2')
+      expect(
+        screen.getByRole('switch', { name: 'Unlock with passkey' }),
+      ).not.toBeChecked()
+    })
+
+    it('starts with an empty password when the sheet opens again', async () => {
+      mockedEnrollPasskey.mockResolvedValue(undefined)
+      await openPasskeySheet()
+      await typePassword('wallet-password')
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Enable passkey unlock' }),
+      )
+      await screen.findByTestId('toast')
+
+      fireEvent.click(
+        screen.getByRole('switch', { name: 'Unlock with passkey' }),
+      )
+
+      expect(await screen.findByTestId('input')).toHaveValue('')
     })
 
     it('shows an error message when enrollment fails', async () => {
@@ -155,7 +220,8 @@ describe('SettingsPasskey', () => {
 
       const error = await screen.findByTestId('passkey-error')
       expect(error).toHaveTextContent('Something failed')
-      expect(screen.queryByTestId('passkey-message')).not.toBeInTheDocument()
+      expect(screen.getByTestId('passkey-status')).toBeInTheDocument()
+      expect(screen.queryByTestId('toast')).not.toBeInTheDocument()
     })
 
     it('shows the incorrect-password message for an unlock-shaped rejection', async () => {
@@ -176,7 +242,7 @@ describe('SettingsPasskey', () => {
 
       const error = await screen.findByTestId('passkey-error')
       expect(error).toHaveTextContent('Incorrect password. Please try again.')
-      expect(screen.queryByTestId('passkey-message')).not.toBeInTheDocument()
+      expect(screen.queryByTestId('toast')).not.toBeInTheDocument()
     })
 
     it('maps a PASSKEY_UNSUPPORTED message to friendly text', async () => {
@@ -231,7 +297,7 @@ describe('SettingsPasskey', () => {
 
   describe('when supported and already enrolled', () => {
     it('shows the enabled status and the remove button', async () => {
-      mockedGetPasskeyBlob.mockResolvedValue({ wrappedKey: 'blob' })
+      mockedHasPasskey.mockResolvedValue(true)
 
       await openPasskeySheet()
 
@@ -240,7 +306,7 @@ describe('SettingsPasskey', () => {
           'Passkey unlock is enabled.',
         ),
       )
-      expect(mockedGetPasskeyBlob).toHaveBeenCalledWith('acc-1')
+      expect(mockedHasPasskey).toHaveBeenCalledWith('acc-1')
       expect(
         screen.getByRole('button', { name: 'Remove passkey' }),
       ).toBeInTheDocument()
@@ -250,7 +316,7 @@ describe('SettingsPasskey', () => {
     })
 
     it('keeps the remove button disabled until a password is typed', async () => {
-      mockedGetPasskeyBlob.mockResolvedValue({ wrappedKey: 'blob' })
+      mockedHasPasskey.mockResolvedValue(true)
 
       await openPasskeySheet()
 
@@ -265,7 +331,7 @@ describe('SettingsPasskey', () => {
     })
 
     it('removes the passkey with the account id and typed password', async () => {
-      mockedGetPasskeyBlob.mockResolvedValue({ wrappedKey: 'blob' })
+      mockedHasPasskey.mockResolvedValue(true)
       mockedRemovePasskey.mockResolvedValue(undefined)
 
       await openPasskeySheet()
@@ -279,8 +345,15 @@ describe('SettingsPasskey', () => {
       await waitFor(() => expect(removeButton).toBeEnabled())
       fireEvent.click(removeButton)
 
-      const message = await screen.findByTestId('passkey-message')
-      expect(message).toHaveTextContent('Passkey unlock removed.')
+      expect(await screen.findByTestId('toast')).toHaveTextContent(
+        'Passkey unlock removed.',
+      )
+      expect(screen.queryByTestId('passkey-status')).not.toBeInTheDocument()
+      await waitFor(() =>
+        expect(
+          screen.getByRole('switch', { name: 'Unlock with passkey' }),
+        ).not.toBeChecked(),
+      )
       expect(mockedRemovePasskey).toHaveBeenCalledTimes(1)
       expect(mockedRemovePasskey).toHaveBeenCalledWith(
         'acc-1',
@@ -289,7 +362,7 @@ describe('SettingsPasskey', () => {
     })
 
     it('shows an error message when removal fails', async () => {
-      mockedGetPasskeyBlob.mockResolvedValue({ wrappedKey: 'blob' })
+      mockedHasPasskey.mockResolvedValue(true)
       mockedRemovePasskey.mockRejectedValue(new Error('Something failed'))
 
       await openPasskeySheet()
@@ -359,7 +432,7 @@ describe('SettingsPasskey', () => {
       )
       await screen.findByRole('switch', { name: 'Unlock with passkey' })
 
-      expect(mockedGetPasskeyBlob).not.toHaveBeenCalled()
+      expect(mockedHasPasskey).not.toHaveBeenCalled()
     })
   })
 })

@@ -25,21 +25,27 @@ const base64ToBuffer = (base64) => {
   return bytes
 }
 
+const prfNotRuledOut = async () => {
+  const capabilities =
+    await window.PublicKeyCredential.getClientCapabilities?.()
+  return capabilities?.['extension:prf'] !== false
+}
+
 export const isSupported = async () =>
   typeof window !== 'undefined' &&
   typeof window.PublicKeyCredential === 'function' &&
   typeof window.PublicKeyCredential
-    ?.userVerifyingPlatformAuthenticatorAvailable === 'function' &&
+    .isUserVerifyingPlatformAuthenticatorAvailable === 'function' &&
   Boolean(
-    await window.PublicKeyCredential.userVerifyingPlatformAuthenticatorAvailable(),
-  )
+    await window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable(),
+  ) &&
+  (await prfNotRuledOut())
 
 // The prf extension must be reported as enabled for our credential, and the
 // creation/get assertions must return the evaluated secret.
-const prfResultsOf = (credential) => {
-  const extensions = credential?.getClientExtensionResults?.()
-  return extensions?.prf?.results?.first ?? null
-}
+const prfOf = (credential) => credential?.getClientExtensionResults?.()?.prf
+
+const prfResultsOf = (credential) => prfOf(credential)?.results?.first ?? null
 
 const prfCreationOptions = (salt) => ({
   challenge: crypto.getRandomValues(new Uint8Array(32)),
@@ -101,10 +107,16 @@ export const enrollPasskeyCredential = async (password) => {
     publicKey: prfCreationOptions(salt),
   })
 
-  const prfResults = prfResultsOf(credential)
-  if (!prfResults) throw new Error('PRF_NOT_SUPPORTED')
+  const createdSecret = prfResultsOf(credential)
+  if (!createdSecret && prfOf(credential)?.enabled !== true) {
+    throw new Error('PRF_NOT_SUPPORTED')
+  }
+  const credentialId = new Uint8Array(credential.rawId)
+  const prfSecret = createdSecret
+    ? new Uint8Array(createdSecret)
+    : await prfSecretFrom(prfRequestOptions(credentialId, salt), credentialId)
 
-  const aesKey = await importAesKey(new Uint8Array(prfResults))
+  const aesKey = await importAesKey(prfSecret)
   const iv = crypto.getRandomValues(new Uint8Array(12))
   const ciphertext = await globalThis.crypto.subtle.encrypt(
     { name: 'AES-GCM', iv },
@@ -113,7 +125,7 @@ export const enrollPasskeyCredential = async (password) => {
   )
 
   return {
-    credentialId: bufferToBase64(credential.rawId),
+    credentialId: bufferToBase64(credentialId),
     salt: bufferToBase64(salt),
     iv: bufferToBase64(iv),
     ciphertext: bufferToBase64(ciphertext),

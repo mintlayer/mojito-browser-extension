@@ -71,12 +71,6 @@
   gap: 10px;
 }
 
-.passkeyHint {
-  margin: 0;
-  font: var(--mo-text-row-caption);
-  color: var(--mo-ink-500);
-}
-
 .field {
   display: flex;
   flex-direction: column;

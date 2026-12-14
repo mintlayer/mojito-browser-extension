@@ -399,7 +399,7 @@ describe('SignTransactionPage — the page and its sheet', () => {
       await screen.findByText('Confirm with this device'),
     ).toBeInTheDocument()
     expect(
-      screen.getByText('Confirm with this device (biometrics or screen lock).'),
+      screen.getByText('Use biometrics or your screen lock.'),
     ).toBeInTheDocument()
     expect(
       screen.queryByPlaceholderText('Enter your password'),
@@ -413,6 +413,103 @@ describe('SignTransactionPage — the page and its sheet', () => {
       screen.getByPlaceholderText('Enter your password'),
     ).toBeInTheDocument()
     expect(screen.queryByTestId('use-password')).not.toBeInTheDocument()
+  })
+
+  describe('with a passkey', () => {
+    const openPasskeySheet = async () => {
+      renderSignPage(request())
+      await act(async () => {})
+      fireEvent.click(screen.getByTestId('review-confirm'))
+    }
+
+    const sign = () =>
+      act(async () => {
+        fireEvent.click(screen.getByTestId('review-send'))
+      })
+
+    beforeEach(() => {
+      Account.hasPasskey.mockResolvedValue(true)
+      Account.getPasswordWithPasskey.mockResolvedValue('from-passkey')
+    })
+
+    it('signs with the password the device unwraps', async () => {
+      await openPasskeySheet()
+      await sign()
+
+      expect(Account.getPasswordWithPasskey).toHaveBeenCalledWith(
+        'sheet-test-account',
+      )
+      expect(Account.unlockAccount).toHaveBeenCalledWith(
+        'sheet-test-account',
+        'from-passkey',
+        { wallets: ['ml'] },
+      )
+      expect(sendPopupResponse).toHaveBeenCalledWith(
+        expect.objectContaining({ method: 'signTransaction_approve' }),
+      )
+    })
+
+    it('falls back to the password when the device says no', async () => {
+      jest.spyOn(console, 'error').mockImplementation(() => {})
+      Account.getPasswordWithPasskey.mockRejectedValue(
+        new Error('NotAllowedError'),
+      )
+      await openPasskeySheet()
+      await sign()
+
+      expect(screen.getByTestId('review-error')).toHaveTextContent(
+        'Passkey unlock failed — use your password instead.',
+      )
+      expect(screen.getByText('Confirm with your password')).toBeInTheDocument()
+      expect(Account.unlockAccount).not.toHaveBeenCalled()
+
+      fireEvent.change(screen.getByPlaceholderText('Enter your password'), {
+        target: { value: 'wallet-password' },
+      })
+      await sign()
+
+      expect(Account.unlockAccount).toHaveBeenCalledWith(
+        'sheet-test-account',
+        'wallet-password',
+        { wallets: ['ml'] },
+      )
+      expect(Account.getPasswordWithPasskey).toHaveBeenCalledTimes(1)
+      console.error.mockRestore()
+    })
+
+    it('clears the last error when the user picks the password', async () => {
+      jest.spyOn(console, 'error').mockImplementation(() => {})
+      Account.unlockAccount.mockRejectedValueOnce(new Error('Locked out'))
+      await openPasskeySheet()
+      await sign()
+      expect(screen.getByTestId('review-error')).toHaveTextContent('Locked out')
+
+      fireEvent.click(screen.getByTestId('use-password'))
+
+      expect(screen.queryByTestId('review-error')).not.toBeInTheDocument()
+      console.error.mockRestore()
+    })
+
+    it('asks the device again once the sheet is opened again', async () => {
+      jest.spyOn(console, 'error').mockImplementation(() => {})
+      Account.getPasswordWithPasskey.mockRejectedValueOnce(new Error('no'))
+      await openPasskeySheet()
+      await sign()
+      expect(
+        screen.getByPlaceholderText('Enter your password'),
+      ).toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+      fireEvent.click(screen.getByTestId('review-confirm'))
+
+      expect(screen.getByText('Confirm with this device')).toBeInTheDocument()
+      expect(screen.queryByTestId('review-error')).not.toBeInTheDocument()
+      await sign()
+      expect(sendPopupResponse).toHaveBeenCalledWith(
+        expect.objectContaining({ method: 'signTransaction_approve' }),
+      )
+      console.error.mockRestore()
+    })
   })
 
   it('lets a developer pick a sample request when none is pending', async () => {

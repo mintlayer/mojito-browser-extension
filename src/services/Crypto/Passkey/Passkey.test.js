@@ -27,7 +27,7 @@ const installPublicKeyCredential = (uvpaa) => {
   // The real WebAuthn API is a constructor with a static method, and the
   // source checks `typeof window.PublicKeyCredential === 'function'`.
   const publicKeyCredential = jest.fn()
-  publicKeyCredential.userVerifyingPlatformAuthenticatorAvailable = uvpaa
+  publicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable = uvpaa
   Object.defineProperty(window, 'PublicKeyCredential', {
     value: publicKeyCredential,
     configurable: true,
@@ -107,15 +107,47 @@ test('Passkey - isSupported is false when PublicKeyCredential is missing', async
   installPublicKeyCredential(mockUVPAA)
 })
 
-test('Passkey - isSupported is false when userVerifyingPlatformAuthenticatorAvailable is missing', async () => {
+test('Passkey - isSupported asks only the standard WebAuthn method', async () => {
+  const lookAlike = jest.fn().mockResolvedValue(true)
+  const publicKeyCredential = jest.fn()
+  publicKeyCredential.userVerifyingPlatformAuthenticatorAvailable = lookAlike
   Object.defineProperty(window, 'PublicKeyCredential', {
-    value: jest.fn(),
+    value: publicKeyCredential,
     configurable: true,
   })
 
   await expect(isSupported()).resolves.toBe(false)
+  expect(lookAlike).not.toHaveBeenCalled()
 
   installPublicKeyCredential(mockUVPAA)
+})
+
+test.each([
+  [{ 'extension:prf': false }, false],
+  [{ 'extension:prf': true }, true],
+  [{}, true],
+])(
+  'Passkey - isSupported follows what the browser says of prf: %p',
+  async (capabilities, supported) => {
+    window.PublicKeyCredential.getClientCapabilities = jest
+      .fn()
+      .mockResolvedValue(capabilities)
+
+    await expect(isSupported()).resolves.toBe(supported)
+
+    delete window.PublicKeyCredential.getClientCapabilities
+  },
+)
+
+test('Passkey - isSupported asks no capabilities without a platform authenticator', async () => {
+  const getClientCapabilities = jest.fn()
+  window.PublicKeyCredential.getClientCapabilities = getClientCapabilities
+  mockUVPAA.mockResolvedValueOnce(false)
+
+  await expect(isSupported()).resolves.toBe(false)
+  expect(getClientCapabilities).not.toHaveBeenCalled()
+
+  delete window.PublicKeyCredential.getClientCapabilities
 })
 
 test('Passkey - isSupported resolves false when no platform authenticator is available', async () => {
@@ -231,6 +263,92 @@ test('Passkey - enroll rejects with PRF_NOT_SUPPORTED when creation lacks prf re
 
   await expect(enrollPasskeyCredential(PASSWORD)).rejects.toThrow(
     'PRF_NOT_SUPPORTED',
+  )
+})
+
+const enabledOnly = (rawId = CREDENTIAL_ID) => ({
+  rawId: rawId.slice().buffer,
+  getClientExtensionResults: () => ({ prf: { enabled: true } }),
+})
+
+test('Passkey - enroll asks the new passkey for its secret when create only enables prf', async () => {
+  mockCreate.mockImplementationOnce(async () => enabledOnly())
+
+  const blob = await enrollPasskeyCredential(PASSWORD)
+
+  expect(mockGet).toHaveBeenCalledTimes(1)
+  const { publicKey } = mockGet.mock.calls[0][0]
+  expect(Array.from(new Uint8Array(publicKey.allowCredentials[0].id))).toEqual(
+    Array.from(CREDENTIAL_ID),
+  )
+  expect(
+    Array.from(new Uint8Array(publicKey.extensions.prf.eval.first)),
+  ).toEqual(Array.from(base64ToBytes(blob.salt)))
+  expect(publicKey.userVerification).toBe('required')
+  expect(atob(blob.credentialId).length).toBe(CREDENTIAL_ID.length)
+
+  await expect(unwrapPasswordWithPasskey(blob)).resolves.toBe(PASSWORD)
+})
+
+test.each([
+  ['no credential', null],
+  ['no extension results', { rawId: CREDENTIAL_ID.slice().buffer }],
+  [
+    'empty extension results',
+    {
+      rawId: CREDENTIAL_ID.slice().buffer,
+      getClientExtensionResults: () => undefined,
+    },
+  ],
+])(
+  'Passkey - enroll rejects with PRF_NOT_SUPPORTED for %s',
+  async (_, created) => {
+    mockCreate.mockImplementationOnce(async () => created)
+
+    await expect(enrollPasskeyCredential(PASSWORD)).rejects.toThrow(
+      'PRF_NOT_SUPPORTED',
+    )
+  },
+)
+
+test('Passkey - enroll asks nothing more when create returns the secret', async () => {
+  await enrollPasskeyCredential(PASSWORD)
+
+  expect(mockGet).not.toHaveBeenCalled()
+})
+
+test('Passkey - enroll rejects when prf is reported as off', async () => {
+  mockCreate.mockImplementationOnce(async () => ({
+    rawId: CREDENTIAL_ID.slice().buffer,
+    getClientExtensionResults: () => ({ prf: { enabled: false } }),
+  }))
+
+  await expect(enrollPasskeyCredential(PASSWORD)).rejects.toThrow(
+    'PRF_NOT_SUPPORTED',
+  )
+  expect(mockGet).not.toHaveBeenCalled()
+})
+
+test('Passkey - enroll rejects when the follow-up assertion has no secret', async () => {
+  mockCreate.mockImplementationOnce(async () => enabledOnly())
+  mockGet.mockImplementationOnce(async () => enabledOnly())
+
+  await expect(enrollPasskeyCredential(PASSWORD)).rejects.toThrow(
+    'PRF_NOT_SUPPORTED',
+  )
+})
+
+test('Passkey - enroll rejects when another passkey answers the follow-up', async () => {
+  mockCreate.mockImplementationOnce(async () => enabledOnly())
+  mockGet.mockImplementationOnce(async () => ({
+    rawId: new Uint8Array([9, 9, 9]).buffer,
+    getClientExtensionResults: () => ({
+      prf: { enabled: true, results: { first: prfSecret } },
+    }),
+  }))
+
+  await expect(enrollPasskeyCredential(PASSWORD)).rejects.toThrow(
+    'PRF_CREDENTIAL_MISMATCH',
   )
 })
 

@@ -15,6 +15,11 @@ import useUnlockRoute from './UseUnlockRoute/useUnlockRoute'
 import useHiddenBalances from './UseHiddenBalances/useHiddenBalances'
 import useCopyFeedback from './UseCopyFeedback/useCopyFeedback'
 import useToast from './UseToast/useToast'
+import useHasPasskey from './UseHasPasskey/useHasPasskey'
+import useWideView from './UseWideView/useWideView'
+import usePasskeyConfirm, {
+  PASSKEY_FAILED,
+} from './UsePasskeyConfirm/usePasskeyConfirm'
 
 export {
   useOnClickOutside,
@@ -34,4 +39,8 @@ export {
   useHiddenBalances,
   useCopyFeedback,
   useToast,
+  useHasPasskey,
+  useWideView,
+  usePasskeyConfirm,
+  PASSKEY_FAILED,
 }

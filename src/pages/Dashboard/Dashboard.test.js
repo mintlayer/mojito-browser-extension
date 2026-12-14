@@ -47,6 +47,7 @@ jest.mock('@ComposedComponents', () => ({
   TxRow: () => null,
   AssetRow: () => null,
   BeSheet: ({ children }) => <div>{children}</div>,
+  UpdateButton: () => null,
 }))
 
 jest.mock('@Contexts', () => {

@@ -14,7 +14,14 @@ import {
   PageWrapper,
   TextLink,
 } from '@BasicComponents'
-import { BeSheet, SecurityNote, SiteHead } from '@ComposedComponents'
+import {
+  BeSheet,
+  ConfirmCredential,
+  SecurityNote,
+  SiteHead,
+  confirmTitle,
+} from '@ComposedComponents'
+import { PASSKEY_FAILED, usePasskeyConfirm } from '@Hooks'
 import { SignTransaction } from '@ContainerComponents'
 import { MintlayerContext } from '@Contexts'
 
@@ -296,19 +303,7 @@ export const SignTransactionPage = () => {
   // declaration is a temporal-dead-zone crash on every render.
   const { addresses, accountID } = useContext(AccountContext)
 
-  const [hasPasskey, setHasPasskey] = useState(false)
-
-  useEffect(() => {
-    if (!accountID) return
-    let cancelled = false
-    Account.hasPasskey(accountID).then((has) => {
-      if (!cancelled) setHasPasskey(has)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [accountID])
-  const [usePasswordEntry, setPasswordEntry] = useState(false)
+  const { passkeyMode, toPassword, toPasskey } = usePasskeyConfirm(accountID)
   const [secret, setSecret] = useState('')
 
   const { currentHeight, allNetworkTokensData } = useContext(MintlayerContext)
@@ -603,15 +598,19 @@ export const SignTransactionPage = () => {
           blockHeight,
         )
 
-      const pass = usePasskey
-        ? await Account.getPasswordWithPasskey(accountID)
-        : password
+      let pass = password
+      if (usePasskey) {
+        try {
+          pass = await Account.getPasswordWithPasskey(accountID)
+        } catch {
+          toPassword()
+          throw new Error(PASSKEY_FAILED)
+        }
+      }
 
-      const unlockedAccount = usePasskey
-        ? await Account.unlockAccount(accountID, pass, { wallets: ['ml'] })
-        : await Account.unlockAccount(accountID, password, {
-            wallets: ['ml'],
-          })
+      const unlockedAccount = await Account.unlockAccount(accountID, pass, {
+        wallets: ['ml'],
+      })
 
       const mlPrivKeys = unlockedAccount.mlPrivKeys
 
@@ -821,10 +820,6 @@ export const SignTransactionPage = () => {
     setGeneratedSecretHash(null)
   }
 
-  const passwordChangeHandler = (value) => {
-    setPassword(value)
-  }
-
   const secretChangeHandler = (value) => {
     setSecret(value)
 
@@ -842,13 +837,14 @@ export const SignTransactionPage = () => {
     }
   }
 
-  const passkeyMode = hasPasskey && !usePasswordEntry
   const hasRequest = Boolean(state?.request?.data?.txData?.JSONRepresentation)
 
   const closeSheet = () => {
     setPassword('')
     setSecret('')
     setIntentAcknowledged(false)
+    setSignError('')
+    toPasskey()
     setIsModalOpen(false)
   }
 
@@ -934,32 +930,22 @@ export const SignTransactionPage = () => {
       <BeSheet
         open={isModalOpen}
         onClose={isSigning ? () => {} : closeSheet}
-        title={
-          passkeyMode
-            ? 'Confirm with this device'
-            : 'Confirm with your password'
-        }
+        title={confirmTitle(passkeyMode)}
       >
         <div
           className={styles.sheet}
           data-testid="sign-password-sheet"
         >
-          {passkeyMode ? (
-            <p className={styles.passkeyHint}>
-              Confirm with this device (biometrics or screen lock).
-            </p>
-          ) : (
-            <Input
-              password
-              value={password}
-              onChangeHandle={(event) =>
-                passwordChangeHandler(event.target.value)
-              }
-              placeholder="Enter your password"
-              validity={signError ? 'invalid' : null}
-              focus
-            />
-          )}
+          <ConfirmCredential
+            passkey={passkeyMode}
+            password={password}
+            onPasswordChange={setPassword}
+            onUsePassword={() => {
+              setSignError('')
+              toPassword()
+            }}
+            invalid={Boolean(signError)}
+          />
 
           {isHTLCClaim && (
             <div className={styles.field}>
@@ -1010,14 +996,6 @@ export const SignTransactionPage = () => {
             >
               {signError}
             </p>
-          )}
-
-          {passkeyMode && (
-            <TextLink
-              label="Use password instead"
-              onClick={() => setPasswordEntry(true)}
-              dataTestId="use-password"
-            />
           )}
 
           <div className={styles.modalButtons}>

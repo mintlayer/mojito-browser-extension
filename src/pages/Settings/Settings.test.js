@@ -56,3 +56,28 @@ test('an unlocked wallet adds security, backup and delete', () => {
   expect(rowsOf('Security')).toEqual(['passkey', 'lock', 'hide-balances'])
   expect(rowsOf('Wallet')).toEqual(['backup', 'delete', 'connections'])
 })
+
+test('splits the groups into two columns for the wide view', () => {
+  render(<SettingsPage unlocked />)
+
+  const columns = screen.getAllByTestId('settings-column')
+  const groupsIn = (column) =>
+    within(column)
+      .getAllByRole('heading', { level: 2 })
+      .map((h) => h.textContent)
+  expect(columns).toHaveLength(2)
+  columns.forEach((column) => expect(column).toHaveClass('column'))
+  expect(groupsIn(columns[0])).toEqual(['General', 'Security'])
+  expect(groupsIn(columns[1])).toEqual(['Wallet', 'About'])
+})
+
+test('a locked wallet keeps general alone in the first column', () => {
+  render(<SettingsPage />)
+
+  const [first] = screen.getAllByTestId('settings-column')
+  expect(
+    within(first)
+      .getAllByRole('heading', { level: 2 })
+      .map((h) => h.textContent),
+  ).toEqual(['General'])
+})

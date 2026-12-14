@@ -67,6 +67,24 @@ const SendPage = () => {
         actionDisabled={!check.valid}
         onSubmit={next}
         dataTestId="send-step"
+        split
+        aside={
+          recents.length > 0 && (
+            <>
+              <span className={`${styles.label} ${styles.recentLabel}`}>
+                Recent
+              </span>
+              {recents.map((recipient) => (
+                <RecipientRow
+                  key={recipient.address}
+                  name={recipient.name}
+                  address={recipient.address}
+                  onClick={() => setAddress(recipient.address)}
+                />
+              ))}
+            </>
+          )
+        }
       >
         <div className={styles.picker}>
           <AssetPicker
@@ -87,22 +105,6 @@ const SendPage = () => {
           pasteTestId="send-paste"
           errorTestId="send-recipient-error"
         />
-
-        {recents.length > 0 && (
-          <>
-            <span className={`${styles.label} ${styles.recentLabel}`}>
-              Recent
-            </span>
-            {recents.map((recipient) => (
-              <RecipientRow
-                key={recipient.address}
-                name={recipient.name}
-                address={recipient.address}
-                onClick={() => setAddress(recipient.address)}
-              />
-            ))}
-          </>
-        )}
       </StepScreen>
 
       <ChoiceSheet

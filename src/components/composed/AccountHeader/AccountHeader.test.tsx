@@ -56,3 +56,12 @@ test('the wallet name is plain text, not a control', () => {
     screen.queryByRole('button', { name: /Main wallet/ }),
   ).not.toBeInTheDocument()
 })
+
+test('puts extra controls before the amounts toggle', () => {
+  renderHeader({ children: <button type="button">Refresh</button> })
+
+  const buttons = screen.getAllByRole('button')
+  expect(
+    buttons.map((b) => b.textContent || b.getAttribute('aria-label')),
+  ).toEqual(['Refresh', 'Hide amounts'])
+})

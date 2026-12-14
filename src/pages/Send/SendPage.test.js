@@ -117,6 +117,16 @@ test('offers the addresses paid before', () => {
   expect(screen.getByText('Sent 1.1 ML')).toBeInTheDocument()
 })
 
+test('lists the recipients beside the form in the wide view', () => {
+  renderPage()
+
+  expect(screen.getByTestId('send-step')).toHaveClass('split')
+  const aside = screen.getByText('Recent').parentElement
+  expect(aside).toHaveClass('aside')
+  expect(aside).toContainElement(screen.getByTestId('recipient-row'))
+  expect(aside).not.toContainElement(recipient())
+})
+
 test('opens on the asset it was sent from, with its own recipients', () => {
   renderPage({ state: { asset: 'Bitcoin', address: BTC_ADDRESS } })
 

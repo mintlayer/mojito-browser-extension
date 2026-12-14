@@ -1,10 +1,11 @@
-import { useContext, useEffect, useState } from 'react'
-import { useNavigate } from 'react-router'
+import { useContext } from 'react'
+import { useLocation, useNavigate } from 'react-router'
 
 import { Login } from '@ContainerComponents'
 import { Account } from '@Entities'
 import { AccountContext } from '@Contexts'
 import { PageWrapper } from '@BasicComponents'
+import { useHasPasskey } from '@Hooks'
 
 import styles from './SetAccountPassword.module.css'
 
@@ -20,20 +21,10 @@ interface SetAccountPasswordPageProps {
 const SetAccountPasswordPage = ({
   nextAfterUnlock,
 }: SetAccountPasswordPageProps) => {
-  const { accountID, setWalletInfo } = useContext(AccountContext)
+  const { setWalletInfo } = useContext(AccountContext)
   const navigate = useNavigate()
-  const [hasPasskey, setHasPasskey] = useState(false)
-
-  useEffect(() => {
-    if (!accountID) return
-    let cancelled = false
-    Account.getPasskeyBlob(accountID).then((blob) => {
-      if (!cancelled) setHasPasskey(Boolean(blob))
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [accountID])
+  const account = useLocation().state?.account
+  const hasPasskey = useHasPasskey(account?.id)
 
   const login = (addresses: unknown, id: string | number, name: string) => {
     setWalletInfo(addresses, id, name)
@@ -49,6 +40,7 @@ const SetAccountPasswordPage = ({
       <Login.SetPassword
         onSubmit={login}
         checkPassword={Account.unlockAccount}
+        selectedAccount={account}
         hasPasskey={hasPasskey}
         unlockWithPasskey={Account.unlockAccountWithPasskey}
       />

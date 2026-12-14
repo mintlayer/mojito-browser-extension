@@ -391,8 +391,8 @@ const SwapPage = () => {
         </div>
 
         <div className={styles.scroll}>
+          <h1 className={styles.title}>Swap</h1>
           <div className={styles.trade}>
-            <h1 className={styles.title}>Swap</h1>
             <SwapBox
               label="You pay"
               note={balanceNote}

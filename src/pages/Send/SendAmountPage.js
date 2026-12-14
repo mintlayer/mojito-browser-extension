@@ -271,6 +271,7 @@ const SendAmountPage = () => {
         actionDisabled={!ready}
         onSubmit={review}
         dataTestId="send-amount-step"
+        split
       >
         <FlowPill
           label="To"
