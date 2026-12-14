@@ -2,7 +2,7 @@
 
 ![branch status](https://github.com/mintlayer/mojito-browser-extension/actions/workflows/node.js.yml/badge.svg)
 
-> **Note:** The bug bounty program for this repository is currently on hold.
+> **Note:** This repository is not part of the Mintlayer Bug Bounty Program. See [SECURITY.md](SECURITY.md) for the security policy and how to report issues.
 
 ## Setup
 
