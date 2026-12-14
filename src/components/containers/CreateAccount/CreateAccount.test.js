@@ -249,6 +249,40 @@ test('Renders set account page with step 5 (verify words)', () => {
   alertSpy.mockRestore()
 })
 
+test('rejects a different valid mnemonic during recovery phrase confirmation', () => {
+  const alertSpy = jest.spyOn(window, 'alert').mockImplementation(() => {})
+  const onStepsFinishedFn = jest.fn()
+  const validateMnemonicMock = jest.fn(() => true)
+  render(
+    <AccountProvider>
+      <SettingsProvider>
+        <MemoryRouter future={memoryRouterFeature}>
+          <SetAccount
+            step={5}
+            setStep={SETSTEPSAMPLE}
+            words={WORDSSAMPLE}
+            onStepsFinished={onStepsFinishedFn}
+            validateMnemonicFn={validateMnemonicMock}
+          />
+        </MemoryRouter>
+      </SettingsProvider>
+    </AccountProvider>,
+  )
+  const form = screen.getByTestId('set-account-form')
+  const inputs = screen.getAllByTestId('input')
+  inputs.forEach((input, index) =>
+    fireEvent.change(input, {
+      target: { value: index === 0 ? 'different' : WORDSSAMPLE[index] },
+    }),
+  )
+
+  fireEvent.submit(form)
+
+  expect(validateMnemonicMock).not.toHaveBeenCalled()
+  expect(onStepsFinishedFn).not.toHaveBeenCalled()
+  alertSpy.mockRestore()
+})
+
 test('Checks back button behavior in a internal navigation component - first step', () => {
   let location
 

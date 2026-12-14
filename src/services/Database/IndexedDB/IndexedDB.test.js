@@ -380,6 +380,25 @@ const validBackupJson = {
   walletsToCreate: ['btc', 'ml'],
 }
 
+test('IndexedDB restoreAccountFromJSON - resets recovery verification on restore', async () => {
+  const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    await restoreAccountFromJSON({
+      ...validBackupJson,
+      recoveryPhraseVerified: true,
+    })
+
+    const accounts = await loadAccounts()
+    const stored = await getAll(accounts)
+    expect(stored).toHaveLength(1)
+    expect(stored[0].recoveryPhraseVerified).toBe(false)
+
+    deleteDatabase()
+  } finally {
+    errorSpy.mockRestore()
+  }
+})
+
 test('IndexedDB restoreAccountFromJSON - accepts every supported walletType', async () => {
   const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
   try {

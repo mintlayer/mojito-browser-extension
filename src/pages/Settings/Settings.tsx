@@ -20,6 +20,10 @@ const SettingsPage = ({ unlocked }: SettingsPageProps) => {
       visible: unlocked,
       items: [
         { key: 'backup', component: <Settings.SettingsBackup /> },
+        {
+          key: 'recovery-verification',
+          component: <Settings.SettingsRecoveryVerification />,
+        },
         { key: 'delete', component: <Settings.SettingsDelete /> },
       ],
     },

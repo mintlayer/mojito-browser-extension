@@ -12,6 +12,8 @@ import {
   getPasskeyBlob,
   unlockAccountWithPasskey,
   backupAccountToJSON,
+  saveAccount,
+  verifyRecoveryPhrase,
 } from './Account'
 
 // TODO: The tests had been disabled to avoid the error from wasm-crypto on the JEST environment, need to be fixed later
@@ -430,5 +432,119 @@ describe('backupAccountToJSON', () => {
       backupAccountToJSON({ id: accountId, name: accountName }),
     ).resolves.toBeUndefined()
     expect(IndexedDB.getAccountJSON).toHaveBeenCalledWith(accountId)
+  })
+})
+
+describe('verifyRecoveryPhrase', () => {
+  const phrase =
+    'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about'
+  const account = {
+    id: 'account-id',
+    salt: 'salt',
+    seed: { btcEncryptedSeed: 'encrypted-seed' },
+    iv: { btcIv: 'iv' },
+    tag: { btcTag: 'tag' },
+  }
+
+  beforeEach(async () => {
+    jest.clearAllMocks()
+    IndexedDB.loadAccounts.mockResolvedValue([account])
+    IndexedDB.get.mockResolvedValue(account)
+    const workers = await loadAccountSubRoutines()
+    workers.generateEncryptionKey.mockResolvedValue({ key: 'key' })
+    workers.decryptSeed.mockResolvedValue(Buffer.from('derived-seed'))
+    workers.generateSeed.mockResolvedValue(Buffer.from('derived-seed'))
+  })
+
+  test('validates the phrase and password against the decrypted seed and persists only the verified marker', async () => {
+    const consoleError = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => {})
+    await verifyRecoveryPhrase('account-id', 'wallet-password', phrase)
+    expect(IndexedDB.update.mock.calls[0][1]).toEqual({
+      id: 'account-id',
+      salt: 'salt',
+      seed: { btcEncryptedSeed: 'encrypted-seed' },
+      iv: { btcIv: 'iv' },
+      tag: { btcTag: 'tag' },
+      recoveryPhraseVerified: true,
+    })
+    expect(JSON.stringify(IndexedDB.update.mock.calls)).not.toContain(phrase)
+    expect(JSON.stringify(IndexedDB.update.mock.calls)).not.toContain(
+      'wallet-password',
+    )
+    expect(consoleError).not.toHaveBeenCalled()
+    consoleError.mockRestore()
+  })
+
+  test('rejects an invalid or mismatched phrase without persistence', async () => {
+    const workers = await loadAccountSubRoutines()
+    workers.generateSeed.mockResolvedValue(Buffer.from('different-seed'))
+    await expect(
+      verifyRecoveryPhrase('account-id', 'wallet-password', phrase),
+    ).rejects.toThrow('RECOVERY_VERIFICATION_FAILED')
+    expect(IndexedDB.update).not.toHaveBeenCalled()
+  })
+
+  test('rejects a wrong password without persistence', async () => {
+    const workers = await loadAccountSubRoutines()
+    workers.decryptSeed.mockResolvedValue({ error: 'decrypt failed' })
+    await expect(
+      verifyRecoveryPhrase('account-id', 'wrong-password', phrase),
+    ).rejects.toThrow('RECOVERY_VERIFICATION_FAILED')
+    expect(IndexedDB.update).not.toHaveBeenCalled()
+  })
+})
+
+describe('saveAccount recovery phrase verification state', () => {
+  const { getEncryptedPrivateKeys } = require('./AccountHelpers')
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    getEncryptedPrivateKeys.mockResolvedValue({
+      salt: 'salt',
+      encryptedMlTestnetPrivateKey: 'ml-testnet',
+      encryptedMlMainnetPrivateKey: 'ml-mainnet',
+      btcEncryptedSeed: 'encrypted-seed',
+      mlTestnetPrivKeyIv: 'iv',
+      mlMainnetPrivKeyIv: 'iv',
+      btcIv: 'iv',
+      mlTestnetPrivKeyTag: 'tag',
+      mlMainnetPrivKeyTag: 'tag',
+      btcTag: 'tag',
+    })
+    IndexedDB.loadAccounts.mockResolvedValue([])
+    IndexedDB.save.mockResolvedValue('account-id')
+  })
+
+  test('persists only the verified marker, not phrase words', async () => {
+    const mnemonic = 'secret recovery phrase words'
+    await saveAccount({
+      name: accountName,
+      password,
+      mnemonic,
+      walletType: BTC_ADDRESS_TYPE_ENUM.NATIVE_SEGWIT,
+      walletsToCreate: defaultWalletsToCreate,
+      recoveryPhraseVerified: true,
+    })
+
+    const saved = IndexedDB.save.mock.calls[0][1]
+    expect(saved.recoveryPhraseVerified).toBe(true)
+    expect(JSON.stringify(saved)).not.toContain(mnemonic)
+    expect(JSON.stringify(saved)).not.toContain('secret')
+  })
+
+  test('restored wallet defaults to unverified', async () => {
+    await saveAccount({
+      name: accountName,
+      password,
+      mnemonic: 'restored words are transient',
+      walletType: BTC_ADDRESS_TYPE_ENUM.NATIVE_SEGWIT,
+      walletsToCreate: defaultWalletsToCreate,
+    })
+
+    const saved = IndexedDB.save.mock.calls[0][1]
+    expect(saved.recoveryPhraseVerified).toBe(false)
+    expect(JSON.stringify(saved)).not.toContain('restored words are transient')
   })
 })

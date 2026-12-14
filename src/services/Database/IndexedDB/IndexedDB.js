@@ -277,8 +277,10 @@ const restoreAccountFromJSON = async (json, onError, DB = IDB) => {
       )
     }
 
-    const restoringAccount = { ...json }
+    const restoringAccount = { ...json, recoveryPhraseVerified: false }
 
+    // Restore always requires an explicit backup check, even when the backup
+    // was exported from an account that had previously completed it.
     // Normalize legacy backups: store the value every consumer would
     // otherwise fall back to at unlock time.
     if (restoringAccount.walletType === undefined) {

@@ -115,7 +115,7 @@ const CreateAccount = ({
   const titles: Record<number, string> = {
     3: 'I understand',
     4: 'Backup done!',
-    5: 'Create Wallet',
+    5: 'Verify recovery phrase',
   }
 
   const nameFieldValidity = (value: string) => {
@@ -150,9 +150,16 @@ const CreateAccount = ({
 
   const isMnemonicValid = () => {
     const inputMnemonic = wordsFields
-      .reduce((acc, word) => `${acc} ${word.value}`, '')
+      .map((word) => word.value.trim().toLowerCase())
+      .join(' ')
       .trim()
-    return validateMnemonicFn && validateMnemonicFn(inputMnemonic)
+    const generatedMnemonic = words
+      .map((word) => word.trim().toLowerCase())
+      .join(' ')
+    return (
+      inputMnemonic === generatedMnemonic &&
+      !!validateMnemonicFn?.(inputMnemonic)
+    )
   }
 
   const handleSubmit = (e: FormEvent) => {

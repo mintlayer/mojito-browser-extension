@@ -214,7 +214,9 @@ const RestoreAccountMnemonic = ({
                 data-testid="description-paragraph"
               >
                 In order to restore the wallet, please enter your 12 or 24 Seed
-                Phrase.
+                Phrase. After restoring, verify that you have safely backed up
+                the phrase before receiving funds. Entering it here proves
+                access, but not that you kept a separate backup.
               </p>
             </div>
           )}
