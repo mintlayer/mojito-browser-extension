@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { defineConfig } from 'wxt'
@@ -208,6 +209,16 @@ const devAppInTab = (): any => ({
   },
 })
 
+const ZIP_NAME = 'Mojito_Browser_Extension'
+
+const capitalized = (word: string): string =>
+  word.charAt(0).toUpperCase() + word.slice(1)
+
+const trackedFiles = (): string[] =>
+  execFileSync('git', ['ls-files'], { encoding: 'utf8' })
+    .split('\n')
+    .filter(Boolean)
+
 export default defineConfig({
   srcDir: 'src',
   // No auto-imports: the codebase stays explicit.
@@ -222,6 +233,18 @@ export default defineConfig({
       dev: env.command === 'serve',
     }),
   alias: aliases,
+  zip: {
+    sourcesTemplate: `${ZIP_NAME}_Sources{{modeSuffix}}.zip`,
+  },
+  hooks: {
+    'zip:extension:start': (wxt) => {
+      wxt.config.zip.artifactTemplate = `${ZIP_NAME}_${capitalized(wxt.config.browser)}{{modeSuffix}}.zip`
+    },
+    'zip:sources:start': (wxt) => {
+      wxt.config.zip.includeSources = trackedFiles()
+      wxt.config.zip.dotSources = true
+    },
+  },
   vite: (env) => ({
     plugins: [
       react(),

@@ -110,8 +110,13 @@ a popup.
 ## Packaging & Loading
 
 `npm run zip` produces a store-ready archive at
-`.output/browser-extension-{version}-chrome.zip` (and `npm run zip:firefox`
-the Firefox one).
+`.output/Mojito_Browser_Extension_Chrome.zip`, and `npm run zip:firefox`
+produces `.output/Mojito_Browser_Extension_Firefox.zip`. Both go to the GitHub
+release and to their store.
+
+`npm run zip:firefox` also produces `.output/Mojito_Browser_Extension_Sources.zip`
+for the Firefox Add-ons source code upload: every file tracked in Git except
+the tests.
 
 To load a build manually: `chrome://extensions` → _Load unpacked_ →
 `.output/chrome-mv3` (Firefox: `about:debugging` → _Load Temporary Add-on_ →
