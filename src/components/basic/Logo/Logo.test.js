@@ -1,37 +1,20 @@
-import React from 'react'
 import { render, screen } from '@testing-library/react'
-import { SettingsProvider } from '@Contexts'
+import { SettingsContext } from '@Contexts'
 import Logo from './Logo'
 
 describe('Logo', () => {
-  test('renders the component without testnet message when networkType is mainnet', () => {
+  test.each(['mainnet', 'testnet'])('reads the same on %s', (networkType) => {
     render(
-      <SettingsProvider value={{ networkType: 'mainnet' }}>
+      <SettingsContext.Provider value={{ networkType }}>
         <Logo />
-      </SettingsProvider>,
+      </SettingsContext.Provider>,
     )
-    const logoContainer = screen.getByTestId('logo-container')
-    const logo = screen.getByTestId('logo')
-    expect(logoContainer).toBeInTheDocument()
-    expect(logo).toBeInTheDocument()
 
-    const testnetMessage = screen.queryByTestId('testnet-message')
-    expect(testnetMessage).not.toBeInTheDocument()
-  })
-
-  test('renders the component with testnet message when networkType is testnet', () => {
-    render(
-      <SettingsProvider value={{ networkType: 'testnet' }}>
-        <Logo />
-      </SettingsProvider>,
+    expect(screen.getByTestId('logo')).toBeInTheDocument()
+    expect(screen.getByTestId('logo-name')).toHaveTextContent(/^Mojito$/)
+    expect(screen.getByTestId('logo-name').children).toHaveLength(0)
+    expect(screen.getByTestId('logo-container')).not.toHaveTextContent(
+      /testnet/i,
     )
-    const logoContainer = screen.getByTestId('logo-container')
-    const logo = screen.getByTestId('logo')
-    expect(logoContainer).toBeInTheDocument()
-    expect(logo).toBeInTheDocument()
-
-    const testnetMessage = screen.getByTestId('testnet-message')
-    expect(testnetMessage).toBeInTheDocument()
-    expect(testnetMessage).toHaveTextContent('testnet')
   })
 })

@@ -1,0 +1,11 @@
+.badge {
+  flex-shrink: 0;
+  padding: 3px 7px;
+  border: 1px solid var(--mo-pill-border);
+  border-radius: var(--mo-radius-pill);
+  background: var(--mo-accent-soft);
+  font: var(--mo-text-mono-badge);
+  letter-spacing: var(--mo-tracking-mono-badge);
+  text-transform: var(--mo-case-mono-badge);
+  color: var(--mo-accent);
+}

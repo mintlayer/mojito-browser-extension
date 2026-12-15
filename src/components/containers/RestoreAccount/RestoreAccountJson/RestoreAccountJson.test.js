@@ -1,9 +1,13 @@
 import React from 'react'
-import { render, screen, fireEvent } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import { render, screen, fireEvent, act, waitFor } from '@testing-library/react'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
+
 import RestoreAccountJson from './RestoreAccountJson'
-import { AccountProvider, SettingsProvider } from '@Contexts'
+import { AccountContext, AccountProvider, SettingsProvider } from '@Contexts'
 import { Account } from '@Entities'
+import { AppInfo } from '@Constants'
+
+import { backupFixture } from '../../../../tests/mock/backupFixture'
 
 jest.mock('@Entities', () => ({
   Account: {
@@ -15,30 +19,8 @@ jest.mock('@Entities', () => ({
   },
 }))
 
-const toggleNetworkType = jest.fn()
-
-const validJson = JSON.stringify({
-  id: 1,
-  iv: {
-    btcIv: 'a1b2c3d4e5f60718293a4b5c',
-    mlTestnetPrivKeyIv: 'b2c3d4e5f60718293a4b5c6d',
-    mlMainnetPrivKeyIv: 'c3d4e5f60718293a4b5c6d7e',
-  },
-  name: 'Test Wallet',
-  salt: 'd4e5f60718293a4b5c6d7e8f9a0b1c2d',
-  tag: {
-    btcTag: 'e5f60718293a4b5c6d7e8f9a0b1c2d3e',
-    mlTestnetPrivKeyTag: 'f60718293a4b5c6d7e8f9a0b1c2d3e4f',
-    mlMainnetPrivKeyTag: '0718293a4b5c6d7e8f9a0b1c2d3e4f5a',
-  },
-  seed: {
-    btcEncryptedSeed: '18293a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f',
-    encryptedMlMainnetPrivateKey: '293a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a',
-    encryptedMlTestnetPrivateKey: '3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b',
-  },
-  walletType: 'type',
-  walletsToCreate: ['wallet1', 'wallet2'],
-})
+const INVALID_SHAPE =
+  'The JSON file does not contain all required keys or has invalid values.'
 
 const memoryRouterFeature = {
   v7_startTransition: true,
@@ -46,236 +28,334 @@ const memoryRouterFeature = {
   v7_partialHydration: true,
 }
 
-describe('RestoreAccountJson', () => {
-  test('renders initial step correctly', () => {
-    render(
-      <MemoryRouter future={memoryRouterFeature}>
-        <AccountProvider>
-          <SettingsProvider
-            value={{ networkType: 'testnet', toggleNetworkType }}
-          >
-            <RestoreAccountJson />
-          </SettingsProvider>
-        </AccountProvider>
-      </MemoryRouter>,
-    )
+let location
 
-    expect(screen.getByText('Select backup file')).toBeInTheDocument()
-    expect(
-      screen.getByText('Choose the JSON file exported from Mojito Wallet'),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText('Drag & drop or click to upload'),
-    ).toBeInTheDocument()
-    expect(screen.getByText('Next')).toBeInTheDocument()
+const BackButton = () => {
+  const { customBackAction } = React.useContext(AccountContext)
+  return (
+    <button
+      data-testid="back-button"
+      onClick={() => customBackAction && customBackAction()}
+    />
+  )
+}
+
+const Where = () => {
+  location = useLocation()
+  return null
+}
+
+const renderRestore = (props = {}) =>
+  render(
+    <MemoryRouter
+      initialEntries={['/', '/restore-account']}
+      future={memoryRouterFeature}
+    >
+      <AccountProvider>
+        <SettingsProvider>
+          <Routes>
+            <Route
+              path="/restore-account"
+              element={
+                <>
+                  <Where />
+                  <BackButton />
+                  <RestoreAccountJson {...props} />
+                </>
+              }
+            />
+            <Route
+              path="/"
+              element={<Where />}
+            />
+          </Routes>
+        </SettingsProvider>
+      </AccountProvider>
+    </MemoryRouter>,
+  )
+
+const fileOf = (content, name = 'backup.json') =>
+  new File([content], name, { type: 'application/json' })
+
+const upload = (file) =>
+  fireEvent.change(screen.getByTestId('file-input'), {
+    target: { files: [file] },
   })
 
-  test('displays error message for invalid JSON file', async () => {
-    render(
-      <MemoryRouter future={memoryRouterFeature}>
-        <AccountProvider>
-          <SettingsProvider
-            value={{ networkType: 'testnet', toggleNetworkType }}
-          >
-            <RestoreAccountJson />
-          </SettingsProvider>
-        </AccountProvider>
-      </MemoryRouter>,
-    )
+const uploadValid = async () => {
+  upload(fileOf(JSON.stringify(backupFixture())))
+  await screen.findByText('backup.json')
+}
 
-    const fileInput = screen.getByTestId('file-input')
-    const invalidJsonContent = '{ invalid: "data" }' // Invalid JSON content
-    const file = new File([invalidJsonContent], 'invalid.json', {
-      type: 'application/json',
+const back = async () => {
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+  act(() => {
+    screen.getByTestId('back-button').click()
+  })
+}
+
+beforeEach(() => {
+  Account.restoreAccountFromJSON.mockReset()
+  Account.restoreAccountFromJSON.mockResolvedValue(undefined)
+})
+
+test('starts on the file step with Continue disabled', () => {
+  renderRestore()
+
+  expect(screen.getByTestId('backup-file-step')).toBeInTheDocument()
+  expect(screen.getByLabelText('Step 1 of 2')).toBeInTheDocument()
+  expect(screen.getByText('Drag & drop or click to upload')).toBeInTheDocument()
+  expect(screen.getByTestId('backup-continue')).toBeDisabled()
+  expect(screen.queryByTestId('restore-use-phrase')).not.toBeInTheDocument()
+})
+
+test('accepts the file the wallet exports and shows its details', async () => {
+  renderRestore()
+
+  await uploadValid()
+  expect(screen.getByText(/Ready to import/)).toBeInTheDocument()
+  expect(screen.getByTestId('backup-error')).toBeEmptyDOMElement()
+  expect(screen.getByTestId('icon-check')).toBeInTheDocument()
+
+  fireEvent.click(screen.getByTestId('backup-continue'))
+
+  expect(screen.getByLabelText('Step 2 of 2')).toBeInTheDocument()
+  expect(screen.getByText('Test Wallet')).toBeInTheDocument()
+  expect(screen.getByText('#1')).toBeInTheDocument()
+  expect(screen.getByText('BTC, ML')).toBeInTheDocument()
+  expect(
+    screen.getByText(
+      "You'll need your password to unlock this wallet after restoring.",
+    ),
+  ).toBeInTheDocument()
+})
+
+test.each([
+  ['broken JSON', '{ invalid', 'Invalid JSON file.'],
+  ['a file missing keys', '{"id": 1}', INVALID_SHAPE],
+])('rejects %s and keeps Continue disabled', async (_, content, message) => {
+  renderRestore()
+
+  upload(fileOf(content))
+
+  expect(await screen.findByText(message)).toBeInTheDocument()
+  expect(screen.getByTestId('backup-continue')).toBeDisabled()
+  expect(screen.getByTestId('icon-share')).toBeInTheDocument()
+})
+
+test('drops an accepted file when the next one is rejected', async () => {
+  renderRestore()
+
+  await uploadValid()
+  upload(fileOf('{ invalid', 'other.json'))
+
+  expect(await screen.findByText('Invalid JSON file.')).toBeInTheDocument()
+  expect(screen.getByTestId('backup-continue')).toBeDisabled()
+})
+
+test('rejects a file over the size limit before reading it', () => {
+  const readAsText = jest.spyOn(FileReader.prototype, 'readAsText')
+  renderRestore()
+  const file = fileOf('{}')
+  Object.defineProperty(file, 'size', {
+    value: AppInfo.MAX_UPLOAD_FILE_SIZE + 1,
+  })
+
+  upload(file)
+
+  expect(
+    screen.getByText('The file size exceeds the maximum limit of 64 KB.'),
+  ).toBeInTheDocument()
+  expect(readAsText).not.toHaveBeenCalled()
+  readAsText.mockRestore()
+})
+
+test('accepts a file exactly at the size limit', async () => {
+  renderRestore()
+  const file = fileOf(JSON.stringify(backupFixture()))
+  Object.defineProperty(file, 'size', { value: AppInfo.MAX_UPLOAD_FILE_SIZE })
+
+  upload(file)
+
+  expect(await screen.findByText('backup.json')).toBeInTheDocument()
+})
+
+test.each([
+  ['onerror', 'Error reading the file. Please try again.'],
+  ['onabort', 'File reading was aborted. Please try again.'],
+])('reports a reader %s', (handler, message) => {
+  const readAsText = jest
+    .spyOn(FileReader.prototype, 'readAsText')
+    .mockImplementation(function fail() {
+      this[handler]()
     })
+  renderRestore()
 
-    // Simulate the file input change event with the correct file object
-    fireEvent.change(fileInput, { target: { files: [file] } })
+  upload(fileOf('{}'))
 
-    await expect(
-      screen.findByText('Invalid JSON file.'),
-    ).resolves.toBeInTheDocument()
+  expect(screen.getByText(message)).toBeInTheDocument()
+  readAsText.mockRestore()
+})
+
+test('ignores an empty pick and an empty drop', () => {
+  const readAsText = jest.spyOn(FileReader.prototype, 'readAsText')
+  renderRestore()
+
+  fireEvent.change(screen.getByTestId('file-input'), { target: { files: [] } })
+  fireEvent.drop(screen.getByTestId('backup-dropzone'), {
+    dataTransfer: { files: [] },
   })
 
-  test('displays wallet details after valid JSON file upload', async () => {
-    render(
-      <MemoryRouter future={memoryRouterFeature}>
-        <AccountProvider>
-          <SettingsProvider
-            value={{ networkType: 'testnet', toggleNetworkType }}
-          >
-            <RestoreAccountJson />
-          </SettingsProvider>
-        </AccountProvider>
-      </MemoryRouter>,
-    )
+  expect(readAsText).not.toHaveBeenCalled()
+  readAsText.mockRestore()
+})
 
-    const fileInput = screen.getByTestId('file-input')
-    const file = new File([validJson], 'valid.json', {
-      type: 'application/json',
-    })
+test('takes a dropped file and lights up while one is dragged over', async () => {
+  renderRestore()
+  const dropzone = screen.getByTestId('backup-dropzone')
 
-    fireEvent.change(fileInput, { target: { files: [file] } })
+  fireEvent.dragOver(dropzone)
+  expect(dropzone).toHaveClass('active')
+  fireEvent.dragLeave(dropzone)
+  expect(dropzone).not.toHaveClass('active')
 
-    expect(screen.getByText('Next')).toBeInTheDocument()
-
-    await expect(screen.findByText('valid.json')).resolves.toBeInTheDocument()
-
-    fireEvent.click(screen.getByText('Next'))
-
-    expect(screen.getByText('Confirm wallet details')).toBeInTheDocument()
-    expect(screen.getByText('Wallet Name')).toBeInTheDocument()
-    expect(screen.getByText('Wallet ID')).toBeInTheDocument()
-    expect(screen.getByText('Assets')).toBeInTheDocument()
-
-    expect(screen.getByText('Test Wallet')).toBeInTheDocument()
-    expect(screen.getByText('#1')).toBeInTheDocument()
-    expect(screen.getByText('WALLET1, WALLET2')).toBeInTheDocument()
+  fireEvent.dragOver(dropzone)
+  fireEvent.drop(dropzone, {
+    dataTransfer: { files: [fileOf(JSON.stringify(backupFixture()))] },
   })
 
-  test('calls restoreAccountFromJSON and navigates to home on finish', async () => {
-    render(
-      <MemoryRouter future={memoryRouterFeature}>
-        <AccountProvider>
-          <SettingsProvider
-            value={{ networkType: 'testnet', toggleNetworkType }}
-          >
-            <RestoreAccountJson />
-          </SettingsProvider>
-        </AccountProvider>
-      </MemoryRouter>,
-    )
+  expect(dropzone).not.toHaveClass('active')
+  expect(await screen.findByText('backup.json')).toBeInTheDocument()
+  expect(dropzone).toHaveClass('uploaded')
+})
 
-    const fileInput = screen.getByTestId('file-input')
-    const file = new File([validJson], 'valid.json', {
-      type: 'application/json',
-    })
+test('opens the picker on click, Enter and Space only', () => {
+  renderRestore()
+  const click = jest.spyOn(screen.getByTestId('file-input'), 'click')
+  const dropzone = screen.getByTestId('backup-dropzone')
 
-    fireEvent.change(fileInput, { target: { files: [file] } })
+  fireEvent.click(dropzone)
+  fireEvent.keyDown(dropzone, { key: 'Enter' })
+  fireEvent.keyDown(dropzone, { key: ' ' })
+  fireEvent.keyDown(dropzone, { key: 'a' })
 
-    expect(screen.getByText('Next')).toBeInTheDocument()
+  expect(click).toHaveBeenCalledTimes(3)
+})
 
-    await expect(screen.findByText('valid.json')).resolves.toBeInTheDocument()
-
-    fireEvent.click(screen.getByText('Next'))
-    fireEvent.click(screen.getByText('Restore wallet'))
-
-    expect(Account.restoreAccountFromJSON).toHaveBeenCalled()
-
-    await expect(
-      screen.findByText('Wallet restored!'),
-    ).resolves.toBeInTheDocument()
-    expect(
-      screen.getByText(
-        'Your wallet has been successfully restored from the backup file.',
-      ),
-    ).toBeInTheDocument()
-    expect(screen.getByText('Go to login')).toBeInTheDocument()
+test('clears the picker so the same file can be picked again', async () => {
+  renderRestore()
+  const input = screen.getByTestId('file-input')
+  const setValue = jest.fn()
+  Object.defineProperty(input, 'value', {
+    configurable: true,
+    get: () => '',
+    set: setValue,
   })
 
-  test('renders error message when restoreAccountFromJSON rejects', async () => {
-    Account.restoreAccountFromJSON.mockRejectedValueOnce(
-      new Error('restore failed'),
-    )
+  upload(fileOf(JSON.stringify(backupFixture())))
 
-    render(
-      <MemoryRouter future={memoryRouterFeature}>
-        <AccountProvider>
-          <SettingsProvider
-            value={{ networkType: 'testnet', toggleNetworkType }}
-          >
-            <RestoreAccountJson />
-          </SettingsProvider>
-        </AccountProvider>
-      </MemoryRouter>,
-    )
+  expect(setValue).toHaveBeenCalledWith('')
+  expect(await screen.findByText('backup.json')).toBeInTheDocument()
+})
 
-    const fileInput = screen.getByTestId('file-input')
-    const file = new File([validJson], 'valid.json', {
-      type: 'application/json',
-    })
+test('marks the drop zone when the file is rejected', async () => {
+  renderRestore()
 
-    fireEvent.change(fileInput, { target: { files: [file] } })
+  upload(fileOf('{ invalid'))
 
-    await expect(screen.findByText('valid.json')).resolves.toBeInTheDocument()
+  await screen.findByText('Invalid JSON file.')
+  expect(screen.getByTestId('backup-dropzone')).toHaveClass('failed')
+})
 
-    fireEvent.click(screen.getByText('Next'))
-    fireEvent.click(screen.getByText('Restore wallet'))
+test('restores the wallet and sends the user to unlock it', async () => {
+  renderRestore()
 
-    expect(Account.restoreAccountFromJSON).toHaveBeenCalled()
+  await uploadValid()
+  fireEvent.click(screen.getByTestId('backup-continue'))
+  fireEvent.click(screen.getByTestId('backup-restore'))
 
-    // the restore failed, so the wallet details view stays on step 2 with the error
-    await expect(
-      screen.findByText('Error restoring account from JSON file.'),
-    ).resolves.toBeInTheDocument()
-    expect(screen.getByText('Wallet Name')).toBeInTheDocument()
-    expect(screen.queryByText('Wallet restored!')).not.toBeInTheDocument()
-  })
+  expect(screen.getByTestId('backup-restore')).toBeDisabled()
+  expect(Account.restoreAccountFromJSON).toHaveBeenCalledWith(backupFixture())
+  expect(await screen.findByText('Your wallet is restored')).toBeInTheDocument()
+  expect(
+    screen.getByText(
+      'Test Wallet is back on this device. Unlock it with the password it had when you backed it up.',
+    ),
+  ).toBeInTheDocument()
+  expect(
+    screen.getByText(/This wallet came from a file, not from this device/),
+  ).toBeInTheDocument()
 
-  test('accepts legacy backup JSON without walletType', async () => {
-    // Records predating the walletType field export verbatim without it;
-    // the upload layer must not require the key (restore normalizes it).
-    const legacyJson = JSON.parse(validJson)
-    delete legacyJson.walletType
+  fireEvent.click(screen.getByRole('button', { name: /Unlock wallet/ }))
+  expect(location.pathname).toBe('/')
+})
 
-    render(
-      <MemoryRouter future={memoryRouterFeature}>
-        <AccountProvider>
-          <SettingsProvider
-            value={{ networkType: 'testnet', toggleNetworkType }}
-          >
-            <RestoreAccountJson />
-          </SettingsProvider>
-        </AccountProvider>
-      </MemoryRouter>,
-    )
+test('stays on the details with an error when the restore fails', async () => {
+  const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {})
+  Account.restoreAccountFromJSON.mockRejectedValueOnce(new Error('failed'))
+  renderRestore()
 
-    const fileInput = screen.getByTestId('file-input')
-    const file = new File([JSON.stringify(legacyJson)], 'legacy.json', {
-      type: 'application/json',
-    })
+  await uploadValid()
+  fireEvent.click(screen.getByTestId('backup-continue'))
+  fireEvent.click(screen.getByTestId('backup-restore'))
 
-    fireEvent.change(fileInput, { target: { files: [file] } })
+  expect(
+    await screen.findByText('Error restoring account from JSON file.'),
+  ).toBeInTheDocument()
+  expect(screen.getByTestId('backup-restore')).toBeEnabled()
+  expect(screen.queryByText('Your wallet is restored')).not.toBeInTheDocument()
 
-    await expect(screen.findByText('legacy.json')).resolves.toBeInTheDocument()
-    expect(
-      screen.queryByText(
-        'The JSON file does not contain all required keys or has invalid values.',
-      ),
-    ).not.toBeInTheDocument()
+  Account.restoreAccountFromJSON.mockResolvedValueOnce(undefined)
+  fireEvent.click(screen.getByTestId('backup-restore'))
+  await waitFor(() =>
+    expect(screen.getByTestId('backup-restore-error')).toBeEmptyDOMElement(),
+  )
+  expect(await screen.findByText('Your wallet is restored')).toBeInTheDocument()
+  consoleError.mockRestore()
+})
 
-    fireEvent.click(screen.getByText('Next'))
-    expect(screen.getByText('Confirm wallet details')).toBeInTheDocument()
-    expect(screen.getByText('Test Wallet')).toBeInTheDocument()
-  })
+test('goes back from the details to the file, then to the phrase', async () => {
+  const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {})
+  Account.restoreAccountFromJSON.mockRejectedValueOnce(new Error('failed'))
+  const usePhrase = jest.fn()
+  renderRestore({ onUsePhrase: usePhrase })
 
-  test('rejects backup JSON with non-string walletType', async () => {
-    const numericTypeJson = JSON.parse(validJson)
-    numericTypeJson.walletType = 5
+  await uploadValid()
+  fireEvent.click(screen.getByTestId('backup-continue'))
+  fireEvent.click(screen.getByTestId('backup-restore'))
+  await screen.findByText('Error restoring account from JSON file.')
 
-    render(
-      <MemoryRouter future={memoryRouterFeature}>
-        <AccountProvider>
-          <SettingsProvider
-            value={{ networkType: 'testnet', toggleNetworkType }}
-          >
-            <RestoreAccountJson />
-          </SettingsProvider>
-        </AccountProvider>
-      </MemoryRouter>,
-    )
+  await back()
+  expect(screen.getByTestId('backup-file-step')).toBeInTheDocument()
+  expect(screen.getByTestId('backup-error')).toBeEmptyDOMElement()
+  expect(screen.getByText('backup.json')).toBeInTheDocument()
 
-    const fileInput = screen.getByTestId('file-input')
-    const file = new File([JSON.stringify(numericTypeJson)], 'bad.json', {
-      type: 'application/json',
-    })
+  await back()
+  expect(usePhrase).toHaveBeenCalledTimes(1)
+  expect(location.pathname).toBe('/restore-account')
 
-    fireEvent.change(fileInput, { target: { files: [file] } })
+  fireEvent.click(screen.getByTestId('restore-use-phrase'))
+  expect(usePhrase).toHaveBeenCalledTimes(2)
+  consoleError.mockRestore()
+})
 
-    await expect(
-      screen.findByText(
-        'The JSON file does not contain all required keys or has invalid values.',
-      ),
-    ).resolves.toBeInTheDocument()
-  })
+test('leaves for the login without a phrase screen to go back to', async () => {
+  renderRestore()
+
+  await back()
+
+  expect(location.pathname).toBe('/')
+})
+
+test('leaves for the login from the restored screen', async () => {
+  renderRestore({ onUsePhrase: jest.fn() })
+
+  await uploadValid()
+  fireEvent.click(screen.getByTestId('backup-continue'))
+  fireEvent.click(screen.getByTestId('backup-restore'))
+  await screen.findByText('Your wallet is restored')
+
+  await back()
+
+  expect(location.pathname).toBe('/')
 })

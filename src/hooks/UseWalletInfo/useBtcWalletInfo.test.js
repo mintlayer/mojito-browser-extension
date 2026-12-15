@@ -34,7 +34,6 @@ const mockContextValue = {
 const Wrapper = ({ children }) => (
   <AccountProvider
     value={{
-      balanceLoading: false,
       walletType: {
         name: 'Bitcoin',
       },

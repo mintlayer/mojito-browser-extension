@@ -30,10 +30,38 @@ describe('extension manifest (bridge integration contract)', () => {
       expect(chromium.description).toMatch(/non-custodial/)
     })
 
-    it('is valid MV3', () => {
-      expect(chromium.manifest_version).toBe(3)
-      expect(firefox.manifest_version).toBe(3)
+    it('leaves manifest_version to the WXT manifestVersion option', () => {
+      expect(chromium.manifest_version).toBeUndefined()
+      expect(firefox.manifest_version).toBeUndefined()
     })
+
+    it.each([
+      ['chromium', chromium],
+      ['firefox', firefox],
+    ])(
+      '%s production CSP allows neither inline styles nor localhost',
+      (_name, manifest) => {
+        const csp = manifest.content_security_policy.extension_pages
+
+        expect(csp).not.toContain("'unsafe-inline'")
+        expect(csp).not.toContain('localhost')
+      },
+    )
+
+    it.each([['chrome'], ['firefox']])(
+      '%s dev CSP lets the dev server inject styles and serve fonts and images',
+      (browser) => {
+        const csp = buildManifest({ browser, version: APP_VERSION, dev: true })
+          .content_security_policy.extension_pages
+
+        expect(csp).toContain("style-src 'self' 'unsafe-inline'")
+        expect(csp).toContain("style-src-elem 'self' 'unsafe-inline'")
+        expect(csp).toContain("font-src 'self' http://localhost:*")
+        expect(csp).toMatch(/img-src [^;]* http:\/\/localhost:\*/)
+        expect(csp).toContain("script-src 'self' 'wasm-unsafe-eval'")
+        expect(csp).not.toContain("'unsafe-eval'")
+      },
+    )
 
     it.each([
       ['chromium', chromium],
@@ -64,34 +92,6 @@ describe('extension manifest (bridge integration contract)', () => {
   })
 
   describe('chromium', () => {
-    it('does not reuse an installed wallet identity for the Babbage operator preview', () => {
-      const exists = jest.spyOn(fs, 'existsSync').mockReturnValue(true)
-      const read = jest
-        .spyOn(fs, 'readFileSync')
-        .mockReturnValue('regular-extension-public-key')
-      try {
-        expect(
-          buildManifest({ browser: 'chrome', version: APP_VERSION }).key,
-        ).toBe('regular-extension-public-key')
-        const preview = buildManifest({
-          browser: 'chrome',
-          version: APP_VERSION,
-          operatorPreview: true,
-        })
-        expect(preview.key).toEqual(expect.any(String))
-        expect(preview.key).not.toBe('regular-extension-public-key')
-        read.mockReturnValue(preview.key)
-        expect(() =>
-          buildManifest({ browser: 'chrome', version: APP_VERSION }),
-        ).toThrow('The ordinary wallet cannot use the operator key')
-        expect(preview.version_name).toBe(
-          `${APP_VERSION} Babbage operator preview`,
-        )
-      } finally {
-        exists.mockRestore()
-        read.mockRestore()
-      }
-    })
     it('pins the Chrome Web Store extension ID via `key` when manifest-key.txt exists', () => {
       const keyPath = path.resolve(process.cwd(), 'manifest-key.txt')
       if (!fs.existsSync(keyPath)) {
@@ -139,9 +139,9 @@ describe('extension manifest (bridge integration contract)', () => {
       expect(firefox.side_panel).toBeUndefined()
     })
 
-    it('grants the activeTab/tabs/storage permissions', () => {
+    it('grants the activeTab/tabs/storage/scripting permissions', () => {
       expect(firefox.permissions).toEqual(
-        expect.arrayContaining(['activeTab', 'tabs', 'storage']),
+        expect.arrayContaining(['activeTab', 'tabs', 'storage', 'scripting']),
       )
     })
 
@@ -151,12 +151,14 @@ describe('extension manifest (bridge integration contract)', () => {
       )
     })
 
-    it('narrowly matches the explorer/localhost hosts', () => {
-      const script = firefox.content_scripts[0]
-      // Firefox has no broad sweep: matches stay on first-party origins
-      for (const match of script.matches) {
-        expect(match).toMatch(/mintlayer\.org|localhost/)
-      }
+    it('gives dApps the provider on the same pages as Chrome', () => {
+      expect(firefox.content_scripts).toEqual(chromium.content_scripts)
+      expect(firefox.web_accessible_resources).toEqual(
+        chromium.web_accessible_resources,
+      )
+      expect(firefox.content_scripts[0].matches).toEqual(
+        expect.arrayContaining(['https://*/*', 'http://localhost/*']),
+      )
     })
 
     it('exposes only mojito.js to pages, not <all_urls>', () => {
@@ -171,8 +173,6 @@ describe('extension manifest (bridge integration contract)', () => {
     // contract: no broader host access may be granted.
     const API_HOSTS = [
       'https://mojito-api.mintlayer.org/*',
-      'https://api.services.mintlayer.org/*',
-      'https://testnet-api.services.mintlayer.org/*',
       'https://price-feed-api.mintlayer.org/*',
       'https://rates-api.mintlayer.org/*',
     ]
@@ -197,7 +197,7 @@ describe('extension manifest (bridge integration contract)', () => {
       )
     })
 
-    it('chromium grants only the specific API hosts', () => {
+    it('chromium grants exactly the three API hosts, nothing more', () => {
       expect(chromium.host_permissions).toHaveLength(API_HOSTS.length)
       expect(chromium.host_permissions).toEqual(
         expect.arrayContaining(API_HOSTS),

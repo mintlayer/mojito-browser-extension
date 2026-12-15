@@ -2,7 +2,6 @@ import {
   calculateBalanceFromUtxoList,
   convertSatoshiToBtc,
   getParsedTransactions,
-  getConfirmationsAmount,
   parseFeesEstimates,
   convertBtcToSatoshi,
   getBtcAddressString,
@@ -17,13 +16,6 @@ import { localStorageMock } from 'src/tests/mock/localStorage/localStorage'
 import { LocalStorageService } from '@Storage'
 
 import { fees, rawTransactions, utxos } from '@TestData'
-import { Electrum } from '@APIs'
-
-jest.mock('@APIs', () => ({
-  Electrum: {
-    getLastBlockHeight: jest.fn(),
-  },
-}))
 
 Object.defineProperty(window, 'localStorage', { value: localStorageMock })
 const mockId = 'networkType'
@@ -140,19 +132,57 @@ test('Transactions parse', async () => {
   expect(parsedTransactions[randomIndex].to.length).toBeGreaterThan(0)
 })
 
-test('Check confirmations amount - error', async () => {
-  await expect(getConfirmationsAmount()).rejects.toThrow()
-})
+describe('kinds of Bitcoin transactions', () => {
+  const ME = 'bc1me'
+  const ME_TOO = 'bc1change'
+  const spend = (address, value = 10000) => ({
+    prevout: { scriptpubkey_address: address, value },
+  })
+  const output = (address, value = 1000) => ({
+    scriptpubkey_address: address,
+    value,
+  })
+  const parse = (vin, vout) =>
+    getParsedTransactions([{ txid: 't', vin, vout }], [ME, ME_TOO])[0]
 
-test('Check confirmations amount - success', async () => {
-  Electrum.getLastBlockHeight.mockResolvedValue(1_010_001)
+  test('a receipt names who paid it', () => {
+    expect(parse([spend('bc1payer')], [output(ME)])).toMatchObject({
+      kind: 'received',
+      counterparty: 'bc1payer',
+    })
+    expect(parse([{}], [output(ME)])).toMatchObject({
+      kind: 'received',
+      counterparty: null,
+    })
+    expect(parse([], [output(ME)])).toMatchObject({
+      kind: 'received',
+      counterparty: null,
+    })
+  })
 
-  const transaction = {
-    blockHeight: 10_000,
-  }
+  test('a payment names who it went to, not the change', () => {
+    expect(
+      parse([spend(ME)], [output(ME_TOO), output('bc1payee')]),
+    ).toMatchObject({ kind: 'sent', counterparty: 'bc1payee' })
+  })
 
-  const confirmations = await getConfirmationsAmount(transaction)
-  expect(confirmations).toBe(1_000_002)
+  test('a payment to no address names nobody', () => {
+    expect(parse([spend(ME)], [{ value: 0 }])).toMatchObject({
+      kind: 'sent',
+      counterparty: null,
+    })
+  })
+
+  test('coins kept in the wallet went to itself', () => {
+    expect(parse([spend(ME)], [output(ME_TOO), output(ME)])).toMatchObject({
+      kind: 'self',
+      counterparty: ME_TOO,
+    })
+    expect(parse([spend(ME)], [])).toMatchObject({
+      kind: 'self',
+      counterparty: null,
+    })
+  })
 })
 
 describe('calculateBalances / getStats null-semantics', () => {

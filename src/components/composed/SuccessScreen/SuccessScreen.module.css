@@ -1,0 +1,119 @@
+.screen {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  background: var(--mo-hero);
+  container-type: inline-size;
+}
+
+.layout,
+.visual,
+.text {
+  display: contents;
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  max-width: var(--page-max-width);
+  margin: 0 auto;
+  padding: 14px 24px;
+  overflow: visible;
+}
+
+.visual > *,
+.text > * {
+  flex-shrink: 0;
+}
+
+.title {
+  margin-top: 32px;
+  font: var(--mo-text-h1-large);
+  letter-spacing: var(--mo-tracking-h1-large);
+  color: var(--mo-ink-900);
+  text-align: center;
+}
+
+.message {
+  max-width: 300px;
+  margin-top: 12px;
+  font: var(--mo-text-hero-sub);
+  color: var(--mo-ink-500);
+  text-align: center;
+}
+
+.note {
+  max-width: 340px;
+  margin-top: 22px;
+}
+
+.footer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  max-width: var(--page-max-width);
+  margin: 0 auto;
+  flex-shrink: 0;
+  padding: 16px 24px 36px;
+}
+
+.footer .action {
+  width: 100%;
+  height: 56px;
+  font: var(--mo-text-button);
+  letter-spacing: var(--mo-tracking-button);
+}
+
+@container (min-width: 800px) {
+  .layout {
+    display: grid;
+    flex: 1;
+    min-height: 0;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'visual text'
+      'visual footer';
+    column-gap: var(--split-gap);
+    padding: 0 var(--split-gutter);
+  }
+
+  .body {
+    display: contents;
+  }
+
+  .visual {
+    grid-area: visual;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .text {
+    grid-area: text;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: safe center;
+    min-height: 0;
+    padding: var(--space-xl) 0;
+    overflow-y: auto;
+  }
+
+  .title {
+    margin-top: 0;
+  }
+
+  .footer {
+    grid-area: footer;
+    max-width: none;
+    padding: var(--space-lg) 0 30px;
+  }
+}

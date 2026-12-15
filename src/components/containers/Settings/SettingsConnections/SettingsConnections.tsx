@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import { Button, SiteBadge } from '@BasicComponents'
+import { BeSheet, SettingsRow } from '@ComposedComponents'
 import { Browser } from '@Browser'
 
 import styles from './SettingsConnections.module.css'
@@ -17,6 +18,7 @@ const formatDate = (timestamp?: number) =>
 
 const SettingsConnections = () => {
   const [sites, setSites] = useState<ConnectedSite[]>([])
+  const [open, setOpen] = useState(false)
 
   const readSites = useCallback(() => {
     if (!storage) return
@@ -66,36 +68,55 @@ const SettingsConnections = () => {
     })
   }
 
-  if (sites.length === 0) {
-    return (
-      <p className={styles.empty}>
-        No websites are connected to your wallet yet.
-      </p>
-    )
-  }
-
+  const count = sites.length
   return (
-    <ul className={styles.list}>
-      {sites.map((site) => (
-        <li
-          className={styles.row}
-          key={site.origin}
-        >
-          <div className={styles.info}>
-            <SiteBadge origin={site.origin} />
-            <span className={styles.date}>
-              Connected {formatDate(site.timestamp)}
-            </span>
-          </div>
-          <Button
-            onClickHandle={() => disconnectHandler(site.origin)}
-            extraStyleClasses={[styles.disconnectButton]}
-          >
-            Disconnect
-          </Button>
-        </li>
-      ))}
-    </ul>
+    <>
+      <SettingsRow
+        icon="globe"
+        title="Connected sites"
+        subtitle={
+          count === 0
+            ? 'No sites connected'
+            : `${count} ${count === 1 ? 'site' : 'sites'} connected`
+        }
+        onClick={() => setOpen(true)}
+        dataTestId="settings-connections"
+      />
+      <BeSheet
+        open={open}
+        onClose={() => setOpen(false)}
+        title="Connected sites"
+      >
+        {count === 0 ? (
+          <p className={styles.empty}>
+            No websites are connected to your wallet yet.
+          </p>
+        ) : (
+          <ul className={styles.list}>
+            {sites.map((site) => (
+              <li
+                className={styles.row}
+                key={site.origin}
+              >
+                <div className={styles.info}>
+                  <SiteBadge origin={site.origin} />
+                  <span className={styles.date}>
+                    Connected {formatDate(site.timestamp)}
+                  </span>
+                </div>
+                <Button
+                  alternate
+                  onClickHandle={() => disconnectHandler(site.origin)}
+                  extraStyleClasses={[styles.disconnectButton]}
+                >
+                  Disconnect
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </BeSheet>
+    </>
   )
 }
 

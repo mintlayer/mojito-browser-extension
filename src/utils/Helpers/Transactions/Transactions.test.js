@@ -1,4 +1,10 @@
-import { adaptDesignTx, resolveTxSymbol } from './Transactions'
+import {
+  activityOf,
+  activitySeq,
+  adaptDesignTx,
+  resolveTxSymbol,
+  transactionPath,
+} from './Transactions'
 
 const TOKEN_ID =
   '00000000abc123def4567890abcdef1234567890abcdef1234567890abcdef12'
@@ -59,100 +65,169 @@ describe('resolveTxSymbol', () => {
     ).toBe('mlUSDC')
   })
 
+  test('falls back to the tokenMap past a balances entry with no ticker', () => {
+    const tx = { token_id: 'tkn' }
+
+    expect(resolveTxSymbol(tx, { tkn: {} }, { tkn: 'MAP' })).toBe('MAP')
+    expect(
+      resolveTxSymbol(
+        tx,
+        { tkn: { token_info: { token_ticker: null } } },
+        { tkn: 'MAP' },
+      ),
+    ).toBe('MAP')
+  })
+
   test('tolerates a missing transaction object', () => {
     expect(resolveTxSymbol()).toBe('ML')
   })
 })
 
 describe('adaptDesignTx', () => {
-  test('maps an incoming transaction to type receive and passes sym/chain through', () => {
+  test('carries the kind, symbol and chain of a received transaction', () => {
     const tx = {
       direction: 'in',
+      kind: 'received',
       value: 1.5,
       date: 1700000000,
       txid: 'abc123',
-      otherPart: 'recipient-address',
     }
 
-    const result = adaptDesignTx(tx, 'ML', 'mainnet')
-
-    expect(result.type).toBe('receive')
-    expect(result.sym).toBe('ML')
-    expect(result.chain).toBe('mainnet')
-    expect(result.status).toBe('Confirmed')
-    expect(result.when).not.toBe('Pending')
+    expect(adaptDesignTx(tx, 'ML', 'Mintlayer')).toMatchObject({
+      kind: 'received',
+      sym: 'ML',
+      chain: 'Mintlayer',
+      amount: 1.5,
+      status: 'Confirmed',
+      hash: 'abc123',
+    })
   })
 
-  test('maps an outgoing transaction to type send', () => {
-    const tx = { direction: 'out', value: 2, date: 1700000000 }
-
-    expect(adaptDesignTx(tx, 'ML', 'mainnet').type).toBe('send')
+  test('reads the kind of an entry without one from its direction', () => {
+    expect(adaptDesignTx({ direction: 'out', value: 2 }, 'ML', 'x').kind).toBe(
+      'sent',
+    )
+    expect(adaptDesignTx({ direction: 'in' }, 'ML', 'x').kind).toBe('received')
   })
 
   test('formats a BTC amount through the BTC formatter', () => {
-    const tx = { direction: 'out', value: 2, date: 1700000000 }
+    const tx = { direction: 'out', kind: 'sent', value: 2, date: 1700000000 }
 
-    expect(adaptDesignTx(tx, 'BTC', 'bitcoin').amount).toBe('2')
+    expect(adaptDesignTx(tx, 'BTC', 'Bitcoin').amount).toBe('2')
   })
 
-  test('maps order transactions to type swap with a null amount', () => {
-    const tx = {
-      type: 'CreateOrder',
-      direction: 'out',
-      // Order txs carry structured payloads, not a simple numeric value
-      value: { order: { ask: { coin: { amount: '1' } } } },
-      date: 1700000000,
-    }
-
-    const result = adaptDesignTx(tx, 'ML', 'mainnet')
-
-    expect(result.type).toBe('swap')
-    expect(result.amount).toBeNull()
+  test('keeps a coin amount a number', () => {
+    expect(
+      adaptDesignTx({ direction: 'in', value: 1.5 }, 'ML', 'Mintlayer').amount,
+    ).toBe(1.5)
   })
 
-  test('maps FillOrder to type swap as well', () => {
-    const tx = { type: 'FillOrder', direction: 'out', date: 1700000000 }
-
-    expect(adaptDesignTx(tx, 'ML', 'mainnet').type).toBe('swap')
+  test('has no amount for a value it cannot read', () => {
+    expect(
+      adaptDesignTx({ kind: 'swap', value: { from: {}, to: {} } }, 'ML', 'x')
+        .amount,
+    ).toBeNull()
+    expect(
+      adaptDesignTx({ direction: 'in' }, 'BTC', 'Bitcoin').amount,
+    ).toBeNull()
   })
 
-  test('maps staking delegations to type dapp with a null amount', () => {
-    const tx = {
-      type: 'DelegateStaking',
-      direction: 'out',
-      // Delegation txs expose `amount`, not a simple numeric `value`
-      amount: 100,
-      date: 1700000000,
-    }
+  test('names a transfer to the wallet itself by the fee it cost', () => {
+    const tx = { kind: 'self', value: 0, fee: '0.25', date: 1700000000 }
 
-    const result = adaptDesignTx(tx, 'ML', 'mainnet')
+    expect(adaptDesignTx(tx, 'ML', 'Mintlayer').amount).toBe(0.25)
+    expect(
+      adaptDesignTx({ ...tx, fee: '0.0001' }, 'BTC', 'Bitcoin').amount,
+    ).toBe(0.0001)
+    expect(
+      adaptDesignTx({ ...tx, fee: undefined }, 'ML', 'Mintlayer').amount,
+    ).toBe(0)
+    expect(adaptDesignTx(tx, 'LAZY', 'Mintlayer').amount).toBe(0)
+  })
 
-    expect(result.type).toBe('dapp')
-    expect(result.amount).toBeNull()
+  test('dates a confirmed transaction by month, day and time', () => {
+    const { when } = adaptDesignTx(
+      { direction: 'in', value: 1, date: 1700000000 },
+      'ML',
+      'Mintlayer',
+    )
+
+    expect(when).toMatch(/^Nov 1[45], \d\d:\d\d [AP]M$/)
   })
 
   test('renders pending transactions with Pending when/status', () => {
-    const tx = { direction: 'out', value: 1 }
-
-    const result = adaptDesignTx(tx, 'ML', 'mainnet')
+    const result = adaptDesignTx({ direction: 'out', value: 1 }, 'ML', 'x')
 
     expect(result.when).toBe('Pending')
     expect(result.status).toBe('Pending')
   })
 
-  test('copies txid and counterpart address into hash/to/from', () => {
-    const tx = {
-      direction: 'out',
-      value: 1,
-      date: 1700000000,
-      txid: 'hash-xyz',
-      otherPart: 'counterpart-address',
-    }
+  test('says a transaction noted when it went out is awaiting confirmation since then', () => {
+    const result = adaptDesignTx(
+      { direction: 'out', value: 1, date: '', at: 1700000000000 },
+      'ML',
+      'Mintlayer',
+    )
 
-    const result = adaptDesignTx(tx, 'ML', 'mainnet')
+    expect(result.when).toMatch(
+      /^Awaiting confirmation · Nov 1[45], \d\d:\d\d [AP]M$/,
+    )
+    expect(result.status).toBe('Pending')
+  })
+})
 
-    expect(result.hash).toBe('hash-xyz')
-    expect(result.to).toBe('counterpart-address')
-    expect(result.from).toBe('counterpart-address')
+describe('activitySeq', () => {
+  test('orders a transaction by its block, one on its way by when it went, and one with neither first', () => {
+    expect(activitySeq({ date: 1700000000, at: 1 })).toBe(1700000000)
+    expect(activitySeq({ date: '', at: 1700000000500 })).toBe(1700000000.5)
+    expect(activitySeq({ date: '' })).toBe(Number.MAX_SAFE_INTEGER)
+  })
+})
+
+describe('activityOf', () => {
+  test('lists both chains newest first, those on their way on top', () => {
+    const rows = activityOf({
+      btc: [
+        { txid: 'b-old', kind: 'received', value: 1, date: 100 },
+        { txid: 'b-new', kind: 'sent', value: 1, date: 300 },
+      ],
+      ml: [
+        { txid: 'm-mid', kind: 'sent', value: '2', date: 200 },
+        { txid: 'm-wait', kind: 'sent', value: '3', date: '', at: 400000 },
+        {
+          txid: 'm-tok',
+          kind: 'received',
+          value: '4',
+          date: 50,
+          token_id: 'tkn',
+        },
+      ],
+      tokenBalances: {},
+      tokenMap: { tkn: 'LAZY' },
+    })
+
+    expect(rows.map(({ hash, chain, sym }) => [hash, chain, sym])).toEqual([
+      ['m-wait', 'Mintlayer', 'ML'],
+      ['b-new', 'Bitcoin', 'BTC'],
+      ['m-mid', 'Mintlayer', 'ML'],
+      ['b-old', 'Bitcoin', 'BTC'],
+      ['m-tok', 'Mintlayer', 'LAZY'],
+    ])
+  })
+
+  test('is empty while neither chain has loaded', () => {
+    expect(activityOf({})).toEqual([])
+  })
+})
+
+describe('transactionPath', () => {
+  test('leads to the transaction screen of its chain', () => {
+    expect(transactionPath({ chain: 'Mintlayer', hash: 'ab/c' })).toBe(
+      '/transaction/Mintlayer/ab%2Fc',
+    )
+  })
+
+  test('leads nowhere without an id', () => {
+    expect(transactionPath({ chain: 'Bitcoin' })).toBeNull()
   })
 })

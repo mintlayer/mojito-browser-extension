@@ -103,7 +103,6 @@ jest.mock('@Contexts', () => {
       tokenMap: {},
       allNetworkTokensData: [],
     }),
-    TransactionContext: makeCtx({}),
     ExchangeRatesContext: makeCtx({}),
   }
 })

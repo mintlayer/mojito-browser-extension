@@ -13,7 +13,7 @@ export const COIN_DECIMALS = 11
 // 10n ** BigInt(huge).
 export const TOKEN_DECIMALS_LIMIT = 18
 
-const isValidDecimals = (decimals) =>
+export const isValidDecimals = (decimals) =>
   Number.isInteger(decimals) &&
   decimals >= 0 &&
   decimals <= TOKEN_DECIMALS_LIMIT
@@ -91,6 +91,53 @@ export const buildTokenDecimalsIndex = (allNetworkTokensData) => {
   })
   return new Map(entries)
 }
+
+const TOKEN_ID_DEPTH = 8
+
+export const tokenIdsOf = (transaction) => {
+  const ids = new Set()
+  const visit = (node, depth) => {
+    if (depth > TOKEN_ID_DEPTH || node === null || typeof node !== 'object') {
+      return
+    }
+    Object.entries(node).forEach(([key, value]) => {
+      if (key === 'token_id' && typeof value === 'string' && value !== '') {
+        ids.add(value)
+      } else {
+        visit(value, depth + 1)
+      }
+    })
+  }
+  visit(transaction, 0)
+  return [...ids]
+}
+
+export const unknownTokenIds = (transaction, tokensData) => {
+  const known = buildTokenDecimalsIndex(tokensData)
+  return tokenIdsOf(transaction).filter((id) => !known.has(id))
+}
+
+export const withTokensData = (known, more) => {
+  const ids = new Set(known.map((token) => token.token_id))
+  const added = more.filter((token) => !ids.has(token.token_id))
+  return added.length === 0 ? known : [...known, ...added]
+}
+
+export const ownTokensData = (tokenBalances) =>
+  Object.values(tokenBalances || {}).map(({ token_info }) => ({
+    token_id: token_info.token_id,
+    symbol: token_info.token_ticker?.string || '',
+    number_of_decimals: token_info.number_of_decimals,
+  }))
+
+export const tokensDataOf = (answers) =>
+  Object.entries(answers || {})
+    .filter(([, data]) => isValidDecimals(data?.number_of_decimals))
+    .map(([token_id, data]) => ({
+      token_id,
+      symbol: data.token_ticker?.string || '',
+      number_of_decimals: data.number_of_decimals,
+    }))
 
 // Asset scale for an amount: Coin (or any token-less value) uses
 // COIN_DECIMALS; tokens use the chain-metadata decimals. Tokens unknown to
@@ -362,6 +409,7 @@ const DESTINATION_BEARING_OUTPUT_TYPES = new Set([
   'Transfer',
   'LockThenTransfer',
   'CreateDelegationId',
+  'IssueNft',
 ])
 
 // The destination the signer encodes for an output: only for the
@@ -373,7 +421,7 @@ export const signerOutputDestination = (output) =>
     : null
 
 // Every address of this wallet, receiving and change alike.
-const ownAddressList = (ownAddresses) => [
+export const ownAddressList = (ownAddresses) => [
   ...(ownAddresses?.receiving || []),
   ...(ownAddresses?.change || []),
 ]

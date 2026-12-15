@@ -4,13 +4,14 @@ interface SegProps {
   value: string
   options: Array<string | [string, string]>
   onChange: (value: string) => void
+  compact?: boolean
 }
 
 // Segmented control from the design system.
-const Seg = ({ value, options, onChange }: SegProps) => {
+const Seg = ({ value, options, onChange, compact = false }: SegProps) => {
   return (
     <div
-      className={styles.seg}
+      className={compact ? `${styles.seg} ${styles.compact}` : styles.seg}
       data-testid="seg"
     >
       {options.map((o) => {
@@ -21,6 +22,7 @@ const Seg = ({ value, options, onChange }: SegProps) => {
             className={`${styles.item} ${value === v ? styles.on : ''}`}
             onClick={() => onChange(v)}
             type="button"
+            aria-pressed={value === v}
           >
             {l}
           </button>

@@ -1,0 +1,12 @@
+.text {
+  font: var(--mo-text-legal);
+  color: var(--mo-ink-400);
+  text-align: center;
+}
+
+.link {
+  font: inherit;
+  font-weight: 600;
+  color: var(--mo-accent);
+  border-bottom: 1px solid var(--mo-accent);
+}

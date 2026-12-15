@@ -1,115 +1,69 @@
-.signTransaction {
-  display: flex;
-  flex-direction: column;
-  background-color: var(--be-bg-1);
-  margin: 0 auto;
-
-  overflow: scroll;
-  width: 100%;
-  height: 100%;
-  position: relative;
-  padding: 20px;
-  border-radius: 10px;
+.pageWrapper {
+  padding: 0;
+  background: var(--mo-surface);
 }
 
-.signTransaction .header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 1.5rem;
-  margin-bottom: 20px;
-}
-
-.signTxTitle {
-  font-size: 1.5rem;
-  font-weight: bold;
-}
-
-.signTransaction .signTxContent {
-  margin-bottom: 20px;
-  display: flex;
-  flex-direction: column;
-  flex-grow: 1;
-
-  @media screen and (min-width: 901px) {
-    height: 80%;
-  }
-}
-
-.signTransaction .transactionPreviewWrapper {
-  height: 100%;
-  overflow: scroll;
-  width: 100%;
-}
-
-.signTransaction .footer {
-  width: 100%;
-  display: flex;
-  justify-content: center;
-  gap: 12px;
-  bottom: 0;
-  flex-shrink: 0;
-}
-
-.modalTitle {
-  width: 100%;
-}
-
-.modalContent {
-  width: 340px;
+.summary {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 40px;
-  background-color: var(--be-bg-1);
-  border-radius: 8px;
+  gap: 8px;
+  padding: 6px 0 20px;
   text-align: center;
 }
 
-.modalButtons {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  width: 100%;
-  gap: 5px;
+.amount {
+  max-width: 100%;
+  font: var(--mo-text-amount-review);
+  letter-spacing: var(--mo-tracking-amount-review);
+  color: var(--mo-ink-900);
+  overflow-wrap: anywhere;
 }
 
-.buttonSignTransaction {
-  width: 100%;
+.unit {
+  font: var(--mo-text-amount-ticker);
+  color: var(--mo-ink-400);
 }
 
-.transactionDetails {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
+.fiat {
+  font: var(--mo-text-amount-fiat);
+  color: var(--mo-ink-500);
 }
 
-.signTxSection {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  padding: 20px;
-  background: var(--be-bg-2);
-  border-radius: 8px;
-}
-
-.signTxSection h4 {
-  margin: 0;
-  color: var(--be-text-0);
-  font-size: 0.95rem;
-}
-
-.signTxSection p {
-  margin: 0;
-  font-size: 0.9rem;
-  color: var(--be-text-1);
-  word-break: break-all;
+.totals,
+.note {
+  margin-top: 12px;
 }
 
 .poolWarning {
-  font-size: 12px;
-  font-weight: 600;
-  color: rgb(var(--color-red));
-  line-break: normal;
   margin-top: 16px;
+  font: var(--mo-text-field-error);
+  color: var(--mo-danger);
+}
+
+.secondary {
+  width: 100%;
+}
+
+.sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.error {
+  min-height: 18px;
+  font: var(--mo-text-field-error);
+  color: var(--mo-danger);
+}
+
+.sheetActions {
+  display: flex;
+  gap: 9px;
+}
+
+.totals {
+  @media screen and (min-width: 901px) {
+    margin-top: 0;
+  }
 }

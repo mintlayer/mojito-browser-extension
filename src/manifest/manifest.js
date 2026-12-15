@@ -23,51 +23,48 @@ const rootDir = process.cwd()
 // CSP directives carry single-quoted keywords; building them keeps
 // prettier and the eslint quotes rule from fighting over the enclosing
 // quote style of a long literal.
-const quoted = (value) => `'${value}'`
-const EXTENSION_CSP = [
-  `script-src ${quoted('self')} ${quoted('wasm-unsafe-eval')}`,
-  `object-src ${quoted('self')}`,
-  `img-src ${quoted('self')} data: blob: https://ipfs.io https://dweb.link https://*.dweb.link https://w3s.link https://*.w3s.link`,
-  `style-src ${quoted('self')}`,
-  `font-src ${quoted('self')}`,
-  `style-src-elem ${quoted('self')}`,
-].join('; ')
+const DAPP_PAGES = ['https://*/*', 'http://localhost/*', 'http://127.0.0.1/*']
 
-// Public SPKI exclusively for unpacked operator builds. The private key is not retained.
-const OPERATOR_CHROME_KEY =
-  'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzfJhQLxmI57Fl8wPLfKJ3Ok0gRKZtR3iqVJx2pDFt42vrBib+MCMw64aUXyEEl0Ae6gguwVOaVf0P62IZUQBp1gk/B51QHSXnwJ4UrhqrsgD92Tt9TWF6HrALkDBHbNSlOCGOcUW9vhdaobxUz0JoK/ud165HImjFsOA2kIz3Ka+TVrEo7Jqan0auLRX/ehM2x36OPIFnWsmfGQSykm6GeCnBPOh/KposdsNcwrHS8REwweHWysdQW5Mac/lmOpB1cyY90xqTVlK7x6pO+sd9jtlzdL9KX2awGQfiBozrhyMnZDYqWZC4tNOvewfa9qAM46cNrTkk1vEyTONNacxawIDAQAB'
+const DAPP_CONTENT_SCRIPTS = [
+  {
+    run_at: 'document_start',
+    all_frames: false,
+    matches: DAPP_PAGES,
+    js: ['explorer-content.js'],
+  },
+]
+
+const DAPP_RESOURCES = [{ resources: ['mojito.js'], matches: DAPP_PAGES }]
+
+const quoted = (value) => `'${value}'`
+const extensionCsp = (dev) => {
+  const styleSources = dev
+    ? `${quoted('self')} ${quoted('unsafe-inline')}`
+    : quoted('self')
+  const devServer = dev ? ' http://localhost:*' : ''
+  return [
+    `script-src ${quoted('self')} ${quoted('wasm-unsafe-eval')}`,
+    `object-src ${quoted('self')}`,
+    `img-src ${quoted('self')} data: blob: https://ipfs.io https://dweb.link https://*.dweb.link https://w3s.link https://*.w3s.link${devServer}`,
+    `style-src ${styleSources}`,
+    `font-src ${quoted('self')}${devServer}`,
+    `style-src-elem ${styleSources}`,
+  ].join('; ')
+}
 
 const chromeKey = () => {
   const keyPath = path.resolve(rootDir, 'manifest-key.txt')
-  const key = fs.existsSync(keyPath)
+  return fs.existsSync(keyPath)
     ? fs.readFileSync(keyPath, 'utf8').trim()
     : undefined
-  if (key === OPERATOR_CHROME_KEY)
-    throw new Error('The ordinary wallet cannot use the operator key')
-  return key
 }
 
-export const buildManifest = ({
-  browser,
-  version,
-  operatorPreview = false,
-}) => {
+export const buildManifest = ({ browser, version, dev = false }) => {
   const isFirefox = browser === 'firefox'
-  const key = isFirefox
-    ? undefined
-    : operatorPreview
-      ? OPERATOR_CHROME_KEY
-      : chromeKey()
 
   const manifest = {
-    manifest_version: 3,
-    name: operatorPreview
-      ? 'Mojito - Babbage operator preview'
-      : 'Mojito - A Mintlayer Wallet',
+    name: 'Mojito - A Mintlayer Wallet',
     version,
-    ...(operatorPreview && {
-      version_name: `${version} Babbage operator preview`,
-    }),
     description:
       'Mojito is a non-custodial decentralized crypto wallet that lets you send and receive BTC and ML from any other address.',
     homepage_url: 'https://www.mintlayer.org/',
@@ -80,7 +77,7 @@ export const buildManifest = ({
       512: 'logo512.png',
     },
     content_security_policy: {
-      extension_pages: EXTENSION_CSP,
+      extension_pages: extensionCsp(dev),
     },
     action: {
       default_icon: 'logo192.png',
@@ -104,37 +101,18 @@ export const buildManifest = ({
         }),
     ...(isFirefox
       ? {
-          permissions: ['activeTab', 'tabs', 'storage'],
+          permissions: ['activeTab', 'tabs', 'storage', 'scripting'],
           host_permissions: [
             '*://blockexplorer-staging.mintlayer.org/*',
             '*://explorer.mintlayer.org/*',
             '*://localhost/*',
             '*://lovelace.explorer.mintlayer.org/*',
             'https://mojito-api.mintlayer.org/*',
-            'https://api.services.mintlayer.org/*',
-            'https://testnet-api.services.mintlayer.org/*',
             'https://price-feed-api.mintlayer.org/*',
             'https://rates-api.mintlayer.org/*',
           ],
-          content_scripts: [
-            {
-              run_at: 'document_start',
-              all_frames: true,
-              matches: [
-                '*://localhost/*',
-                '*://explorer.mintlayer.org/*',
-                '*://lovelace.explorer.mintlayer.org/*',
-                '*://blockexplorer-staging.mintlayer.org/*',
-              ],
-              js: ['explorer-content.js'],
-            },
-          ],
-          web_accessible_resources: [
-            {
-              resources: ['mojito.js'],
-              matches: ['*://localhost/*', '*://*.mintlayer.org/*'],
-            },
-          ],
+          content_scripts: DAPP_CONTENT_SCRIPTS,
+          web_accessible_resources: DAPP_RESOURCES,
           commands: {
             _execute_action: {
               suggested_key: {
@@ -152,40 +130,15 @@ export const buildManifest = ({
       : {
           // `key` keeps the Chrome Web Store extension ID (and thus the
           // extension storage) stable across unpacked builds.
-          ...(key ? { key } : {}),
+          ...(chromeKey() ? { key: chromeKey() } : {}),
           permissions: ['scripting', 'storage', 'sidePanel'],
           host_permissions: [
             'https://mojito-api.mintlayer.org/*',
-            'https://api.services.mintlayer.org/*',
-            'https://testnet-api.services.mintlayer.org/*',
             'https://price-feed-api.mintlayer.org/*',
             'https://rates-api.mintlayer.org/*',
           ],
-          content_scripts: [
-            {
-              run_at: 'document_start',
-              all_frames: false,
-              matches: [
-                'https://*/*',
-                'http://localhost/*',
-                'http://127.0.0.1/*',
-                'https://explorer.mintlayer.org/*',
-                'https://lovelace.explorer.mintlayer.org/*',
-                'https://blockexplorer-staging.mintlayer.org/*',
-              ],
-              js: ['explorer-content.js'],
-            },
-          ],
-          web_accessible_resources: [
-            {
-              resources: ['mojito.js'],
-              matches: [
-                'https://*/*',
-                'http://localhost/*',
-                'http://127.0.0.1/*',
-              ],
-            },
-          ],
+          content_scripts: DAPP_CONTENT_SCRIPTS,
+          web_accessible_resources: DAPP_RESOURCES,
         }),
   }
 

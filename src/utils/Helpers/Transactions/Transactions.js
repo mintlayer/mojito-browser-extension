@@ -1,57 +1,46 @@
 import * as Format from '../Number/Format'
+import { kindOf } from '../TransactionKind/TransactionKind'
 
-const SWAP_TYPES = ['CreateOrder', 'FillOrder']
-const STAKE_TYPES = [
-  'DelegateStaking',
-  'CreateDelegationId',
-  'Delegate Withdrawal',
-  'CreateStakePool',
-]
+const COINS = ['BTC', 'ML']
 
-/**
- * Maps a real wallet transaction (BTC or ML) to the design-system tx shape
- * used by the composed TxRow. Returns `amount: null` for transactions that
- * have no simple numeric amount (swaps, delegations) so the UI renders a
- * neutral dash instead of crashing on object/undefined values.
- */
+const amountOf = (tx, kind, sym) => {
+  if (kind === 'self') return COINS.includes(sym) ? Number(tx.fee) || 0 : 0
+  if (tx.value == null || typeof tx.value === 'object') return null
+  return sym === 'BTC' ? Format.BTCValue(tx.value) : tx.value
+}
+
+const dateOf = (at) =>
+  new Date(at).toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+
+const whenOf = (tx) => {
+  if (tx.date) return dateOf(tx.date * 1000)
+  return tx.at ? `Awaiting confirmation · ${dateOf(tx.at)}` : 'Pending'
+}
+
 const adaptDesignTx = (tx, sym, chain) => {
-  const isBtc = sym === 'BTC'
-  const isSwap = SWAP_TYPES.includes(tx.type)
-  const isStake = STAKE_TYPES.includes(tx.type)
-
-  const simpleValue =
-    tx.value != null && typeof tx.value !== 'object' ? tx.value : null
-
+  const kind = kindOf(tx)
   return {
-    type: isSwap
-      ? 'swap'
-      : isStake
-        ? 'dapp'
-        : tx.direction === 'in'
-          ? 'receive'
-          : 'send',
+    kind,
     sym,
     chain,
-    amount:
-      simpleValue == null
-        ? null
-        : isBtc
-          ? Format.BTCValue(simpleValue)
-          : simpleValue,
-    when: tx.date
-      ? new Date(tx.date * 1000).toLocaleString(undefined, {
-          month: 'short',
-          day: 'numeric',
-          hour: '2-digit',
-          minute: '2-digit',
-        })
-      : 'Pending',
+    amount: amountOf(tx, kind, sym),
+    when: whenOf(tx),
     status: tx.date ? 'Confirmed' : 'Pending',
     hash: tx.txid,
-    to: tx.otherPart,
-    from: tx.otherPart,
   }
 }
+
+const NOT_IN_A_BLOCK = Number.MAX_SAFE_INTEGER
+
+const activitySeq = (tx) => tx.date || (tx.at ? tx.at / 1000 : NOT_IN_A_BLOCK)
+
+const transactionPath = (t) =>
+  t.hash ? `/transaction/${t.chain}/${encodeURIComponent(t.hash)}` : null
 
 // Resolves the ticker shown next to a Mintlayer transaction's amount:
 // coin txs -> ML, token txs -> the token's ticker from the balances or the
@@ -66,4 +55,28 @@ const resolveTxSymbol = (tx, tokenBalances = {}, tokenMap = {}) => {
   return ticker || 'Token'
 }
 
-export { adaptDesignTx, resolveTxSymbol }
+const activityOf = ({ btc, ml, tokenBalances, tokenMap }) =>
+  [
+    ...(btc || []).map((tx) => [
+      activitySeq(tx),
+      adaptDesignTx(tx, 'BTC', 'Bitcoin'),
+    ]),
+    ...(ml || []).map((tx) => [
+      activitySeq(tx),
+      adaptDesignTx(
+        tx,
+        resolveTxSymbol(tx, tokenBalances, tokenMap),
+        'Mintlayer',
+      ),
+    ]),
+  ]
+    .sort(([a], [b]) => b - a)
+    .map(([, row]) => row)
+
+export {
+  activityOf,
+  activitySeq,
+  adaptDesignTx,
+  resolveTxSymbol,
+  transactionPath,
+}

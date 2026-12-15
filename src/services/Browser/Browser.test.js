@@ -176,340 +176,292 @@ describe('Browser', () => {
     })
   })
 
-  describe('notifyWalletLocked', () => {
-    it('sends exactly the walletLocked action', () => {
+  describe('stampWalletAccount', () => {
+    const withStorage = () => {
       const chromeMock = {
-        runtime: { id: 'test-id', sendMessage: jest.fn() },
-        storage: { local: { remove: jest.fn() } },
+        runtime: { id: 'test-id', lastError: null },
+        storage: { local: { set: jest.fn() } },
       }
       global.chrome = chromeMock
+      return chromeMock
+    }
 
-      const { notifyWalletLocked } = loadBrowserModule()
+    it('publishes the unlocked wallet as text', () => {
+      const chromeMock = withStorage()
+      const { stampWalletAccount } = loadBrowserModule()
 
-      notifyWalletLocked()
+      stampWalletAccount(7)
 
-      expect(chromeMock.runtime.sendMessage).toHaveBeenCalledTimes(1)
-      const [payload, callback] = chromeMock.runtime.sendMessage.mock.calls[0]
-      // exactly { action }: no extra fields
-      expect(payload).toEqual({ action: 'walletLocked' })
-      expect(callback).toEqual(expect.any(Function))
-
-      // the reply callback must tolerate a lastError (worker dead / no
-      // responder alive): that is exactly the re-send trigger, and it stays
-      // bounded at one
-      chromeMock.runtime.lastError = { message: 'No responder' }
-      expect(() => callback()).not.toThrow()
-    })
-
-    it('is a no-op when no extension APIs are available', () => {
-      const { notifyWalletLocked } = loadBrowserModule()
-
-      expect(() => notifyWalletLocked()).not.toThrow()
-    })
-
-    it('re-sends once when the background reports a failed revocation', () => {
-      const chromeMock = {
-        runtime: { id: 'test-id', sendMessage: jest.fn() },
-        storage: { local: { remove: jest.fn() } },
-      }
-      global.chrome = chromeMock
-
-      const { notifyWalletLocked } = loadBrowserModule()
-
-      chromeMock.runtime.sendMessage.mockImplementation((payload, cb) => {
-        if (chromeMock.runtime.sendMessage.mock.calls.length === 1) {
-          cb({ error: 'quota exceeded' })
-        } else {
-          cb({ result: { revoked: 2 } })
-        }
-      })
-
-      notifyWalletLocked()
-
-      expect(chromeMock.runtime.sendMessage).toHaveBeenCalledTimes(2)
-      // the re-send is the same action, nothing else attached
-      expect(chromeMock.runtime.sendMessage.mock.calls[1][0]).toEqual({
-        action: 'walletLocked',
+      expect(chromeMock.storage.local.set).toHaveBeenCalledTimes(1)
+      expect(chromeMock.storage.local.set.mock.calls[0][0]).toEqual({
+        walletAccount: '7',
       })
     })
 
-    it('does not re-send when the background answers success', () => {
-      const chromeMock = {
-        runtime: { id: 'test-id', sendMessage: jest.fn() },
-        storage: { local: { remove: jest.fn() } },
-      }
-      global.chrome = chromeMock
+    it('writes it once more when the write fails, and no more', () => {
+      const chromeMock = withStorage()
+      chromeMock.runtime.lastError = { message: 'Storage unavailable' }
+      chromeMock.storage.local.set.mockImplementation((_payload, callback) =>
+        callback(),
+      )
+      const { stampWalletAccount } = loadBrowserModule()
 
-      const { notifyWalletLocked } = loadBrowserModule()
+      stampWalletAccount('7')
 
-      chromeMock.runtime.sendMessage.mockImplementation((payload, cb) => {
-        cb({ result: { revoked: 2 } })
+      expect(chromeMock.storage.local.set).toHaveBeenCalledTimes(2)
+      expect(chromeMock.storage.local.set.mock.calls[1][0]).toEqual({
+        walletAccount: '7',
       })
-
-      notifyWalletLocked()
-
-      expect(chromeMock.runtime.sendMessage).toHaveBeenCalledTimes(1)
     })
 
-    it('stops after one retry when the background keeps failing', () => {
-      const chromeMock = {
-        runtime: { id: 'test-id', sendMessage: jest.fn() },
-        storage: { local: { remove: jest.fn() } },
-      }
-      global.chrome = chromeMock
+    it('writes nothing more after a write that lands', () => {
+      const chromeMock = withStorage()
+      chromeMock.storage.local.set.mockImplementation((_payload, callback) =>
+        callback(),
+      )
+      const { stampWalletAccount } = loadBrowserModule()
 
-      const { notifyWalletLocked } = loadBrowserModule()
+      stampWalletAccount('7')
 
-      chromeMock.runtime.sendMessage.mockImplementation((payload, cb) => {
-        cb({ error: 'quota exceeded' })
-      })
-
-      notifyWalletLocked()
-
-      // bounded: one automatic re-send, then the persisted lock mirror is
-      // the remaining safety net (sweep on the worker's next boot)
-      expect(chromeMock.runtime.sendMessage).toHaveBeenCalledTimes(2)
+      expect(chromeMock.storage.local.set).toHaveBeenCalledTimes(1)
     })
 
-    it('stops after one re-send when every delivery hits runtime.lastError', () => {
+    it.each([[undefined], [null], ['']])('publishes no wallet for %p', (id) => {
+      const chromeMock = withStorage()
+      const { stampWalletAccount } = loadBrowserModule()
+
+      stampWalletAccount(id)
+
+      expect(chromeMock.storage.local.set).not.toHaveBeenCalled()
+    })
+
+    it('survives a storage that throws', () => {
+      const chromeMock = withStorage()
+      chromeMock.storage.local.set.mockImplementation(() => {
+        throw new Error('Extension context invalidated.')
+      })
+      const { stampWalletAccount } = loadBrowserModule()
+
+      expect(() => stampWalletAccount('7')).not.toThrow()
+    })
+
+    it('is a no-op outside an extension', () => {
+      const { stampWalletAccount } = loadBrowserModule()
+
+      expect(() => stampWalletAccount('7')).not.toThrow()
+    })
+  })
+
+  describe('notifyAccountDeleted', () => {
+    const withRuntime = () => {
       const chromeMock = {
         runtime: { id: 'test-id', sendMessage: jest.fn(), lastError: null },
-        storage: { local: { remove: jest.fn() } },
       }
       global.chrome = chromeMock
+      return chromeMock
+    }
 
-      const { notifyWalletLocked } = loadBrowserModule()
+    it('names the deleted wallet to the background', () => {
+      const chromeMock = withRuntime()
+      const { notifyAccountDeleted } = loadBrowserModule()
 
-      // every delivery reports undeliverable (worker keeps dying before the
-      // retry lands) — the re-send must stay bounded at one
-      chromeMock.runtime.sendMessage.mockImplementation((payload, cb) => {
-        chromeMock.runtime.lastError = { message: 'No responder' }
-        cb()
+      notifyAccountDeleted(3)
+
+      expect(chromeMock.runtime.sendMessage).toHaveBeenCalledTimes(1)
+      expect(chromeMock.runtime.sendMessage.mock.calls[0][0]).toEqual({
+        action: 'accountDeleted',
+        account: '3',
       })
+    })
 
-      notifyWalletLocked()
+    it.each([
+      ['the background reports an error', { error: 'quota exceeded' }, null],
+      ['the message is not delivered', undefined, { message: 'No receiver' }],
+    ])('sends it once more when %s, and no more', (_case, reply, lastError) => {
+      const chromeMock = withRuntime()
+      chromeMock.runtime.lastError = lastError
+      chromeMock.runtime.sendMessage.mockImplementation((_payload, callback) =>
+        callback(reply),
+      )
+      const { notifyAccountDeleted } = loadBrowserModule()
+
+      notifyAccountDeleted('3')
 
       expect(chromeMock.runtime.sendMessage).toHaveBeenCalledTimes(2)
     })
 
-    it('swallows sendMessage throwing (messaging unavailable)', () => {
+    it('does not send it again once the grants are revoked', () => {
+      const chromeMock = withRuntime()
+      chromeMock.runtime.sendMessage.mockImplementation((_payload, callback) =>
+        callback({ result: { revoked: 2 } }),
+      )
+      const { notifyAccountDeleted } = loadBrowserModule()
+
+      notifyAccountDeleted('3')
+
+      expect(chromeMock.runtime.sendMessage).toHaveBeenCalledTimes(1)
+    })
+
+    it('survives messaging that throws', () => {
+      const chromeMock = withRuntime()
+      chromeMock.runtime.sendMessage.mockImplementation(() => {
+        throw new Error('Extension context invalidated.')
+      })
+      const { notifyAccountDeleted } = loadBrowserModule()
+
+      expect(() => notifyAccountDeleted('3')).not.toThrow()
+    })
+
+    it('is a no-op outside an extension', () => {
+      const { notifyAccountDeleted } = loadBrowserModule()
+
+      expect(() => notifyAccountDeleted('3')).not.toThrow()
+    })
+  })
+
+  describe('refreshSiteSession', () => {
+    const MINTLAYER = { receiving: ['tmt1qr'], change: ['tmt1qc'] }
+
+    it('gives the background the wallet’s addresses', () => {
+      const chromeMock = {
+        runtime: { id: 'test-id', sendMessage: jest.fn(), lastError: null },
+      }
+      chromeMock.runtime.sendMessage.mockImplementation(
+        (_payload, callback) => {
+          chromeMock.runtime.lastError = { message: 'No receiver' }
+          callback()
+        },
+      )
+      global.chrome = chromeMock
+      const { refreshSiteSession } = loadBrowserModule()
+
+      refreshSiteSession({
+        account: 4,
+        network: 'testnet',
+        mintlayer: MINTLAYER,
+      })
+
+      expect(chromeMock.runtime.sendMessage).toHaveBeenCalledTimes(1)
+      expect(chromeMock.runtime.sendMessage.mock.calls[0][0]).toEqual({
+        action: 'refreshSession',
+        account: '4',
+        network: 'testnet',
+        mintlayer: MINTLAYER,
+      })
+    })
+
+    it('survives messaging that throws', () => {
+      global.chrome = {
+        runtime: {
+          sendMessage: jest.fn(() => {
+            throw new Error('Extension context invalidated.')
+          }),
+        },
+      }
+      const { refreshSiteSession } = loadBrowserModule()
+
+      expect(() =>
+        refreshSiteSession({ account: 4, network: 'testnet', mintlayer: {} }),
+      ).not.toThrow()
+    })
+
+    it('is a no-op outside an extension', () => {
+      const { refreshSiteSession } = loadBrowserModule()
+
+      expect(() =>
+        refreshSiteSession({ account: 4, network: 'testnet', mintlayer: {} }),
+      ).not.toThrow()
+    })
+  })
+
+  describe('holdApprovalPanel', () => {
+    const portMock = () => {
+      const listeners = []
+      return {
+        listeners,
+        onDisconnect: { addListener: jest.fn((fn) => listeners.push(fn)) },
+      }
+    }
+    const withPorts = (...ports) => {
       const chromeMock = {
         runtime: {
           id: 'test-id',
-          sendMessage: jest.fn(() => {
-            throw new Error('Extension context invalidated')
-          }),
+          lastError: null,
+          connect: jest.fn(() => ports.shift()),
         },
-        storage: { local: { remove: jest.fn() } },
       }
       global.chrome = chromeMock
+      return chromeMock
+    }
 
-      const { notifyWalletLocked } = loadBrowserModule()
+    it('opens one port named after the panel’s window', () => {
+      const chromeMock = withPorts(portMock())
+      const { holdApprovalPanel } = loadBrowserModule()
 
-      expect(() => notifyWalletLocked()).not.toThrow()
-      expect(chromeMock.runtime.sendMessage).toHaveBeenCalledTimes(1)
-    })
-  })
+      holdApprovalPanel(12)
+      holdApprovalPanel(12)
 
-  describe('stampWalletLock', () => {
-    it('writes the lock timestamp to chrome.storage.local', () => {
-      const set = jest.fn()
-      const chromeMock = {
-        runtime: { id: 'test-id', lastError: null },
-        storage: { local: { set } },
-      }
-      global.chrome = chromeMock
-
-      const { stampWalletLock } = loadBrowserModule()
-
-      stampWalletLock(1700000000000)
-
-      expect(set).toHaveBeenCalledTimes(1)
-      const [payload, callback] = set.mock.calls[0]
-      // exactly { walletLockAt }: no extra fields
-      expect(payload).toEqual({ walletLockAt: 1700000000000 })
-      expect(callback).toEqual(expect.any(Function))
-
-      // a failed set is retried ONCE with the same value (idempotent); the
-      // failure path must tolerate the lastError signal without throwing
-      chromeMock.runtime.lastError = { message: 'Storage unavailable' }
-      expect(() => callback()).not.toThrow()
-      expect(set).toHaveBeenCalledTimes(2)
-      expect(set.mock.calls[1][0]).toEqual({ walletLockAt: 1700000000000 })
+      expect(chromeMock.runtime.connect).toHaveBeenCalledTimes(1)
+      expect(chromeMock.runtime.connect).toHaveBeenCalledWith({
+        name: 'approval-panel:12',
+      })
     })
 
-    it('writes null for legacy/pre-fix callers (worker treats it as no clock observed)', () => {
-      const set = jest.fn()
-      global.chrome = {
-        runtime: { id: 'test-id', lastError: null },
-        storage: { local: { set } },
-      }
+    it('opens it again once the background has gone', () => {
+      const first = portMock()
+      const chromeMock = withPorts(first, portMock())
+      const { holdApprovalPanel } = loadBrowserModule()
 
-      const { stampWalletLock } = loadBrowserModule()
+      holdApprovalPanel(12)
+      first.listeners[0]()
+      holdApprovalPanel(12)
 
-      stampWalletLock(null)
-
-      expect(set).toHaveBeenCalledWith(
-        { walletLockAt: null },
-        expect.any(Function),
-      )
+      expect(chromeMock.runtime.connect).toHaveBeenCalledTimes(2)
     })
 
-    it('is a no-op when no storage APIs are available', () => {
-      const { stampWalletLock } = loadBrowserModule()
+    it('opens nothing without a window id', () => {
+      const chromeMock = withPorts(portMock())
+      const { holdApprovalPanel } = loadBrowserModule()
 
-      expect(() => stampWalletLock(123)).not.toThrow()
+      holdApprovalPanel(null)
+
+      expect(chromeMock.runtime.connect).not.toHaveBeenCalled()
     })
 
-    it('swallows storage throwing (storage unavailable)', () => {
-      global.chrome = {
-        runtime: { id: 'test-id', lastError: null },
-        storage: {
-          local: {
-            set: jest.fn(() => {
-              throw new Error('storage context gone')
-            }),
+    it.each([
+      [
+        'the port cannot be opened',
+        () => {
+          throw new Error('Extension context invalidated.')
+        },
+      ],
+      [
+        'the port cannot be watched',
+        () => ({
+          onDisconnect: {
+            addListener: () => {
+              throw new Error('Extension context invalidated.')
+            },
           },
-        },
-      }
+        }),
+      ],
+    ])('tries again later when %s', (_case, firstConnect) => {
+      const chromeMock = withPorts(portMock())
+      chromeMock.runtime.connect
+        .mockImplementationOnce(firstConnect)
+        .mockImplementationOnce(() => portMock())
+      const { holdApprovalPanel } = loadBrowserModule()
 
-      const { stampWalletLock } = loadBrowserModule()
+      expect(() => holdApprovalPanel(12)).not.toThrow()
+      holdApprovalPanel(12)
 
-      expect(() => stampWalletLock(123)).not.toThrow()
-      expect(global.chrome.storage.local.set).toHaveBeenCalledTimes(1)
+      expect(chromeMock.runtime.connect).toHaveBeenCalledTimes(2)
     })
 
-    it('gives up after one retry when every set reports a lastError', () => {
-      const chromeMock = {
-        runtime: { id: 'test-id', lastError: null },
-        storage: { local: { set: jest.fn() } },
-      }
-      chromeMock.storage.local.set.mockImplementation((_payload, callback) => {
-        chromeMock.runtime.lastError = { message: 'Storage unavailable' }
-        callback()
-      })
-      global.chrome = chromeMock
+    it('is a no-op outside an extension', () => {
+      const { holdApprovalPanel } = loadBrowserModule()
 
-      const { stampWalletLock } = loadBrowserModule()
-
-      stampWalletLock(1700000000000)
-
-      // exactly one rewrite: a persistently failing storage must not loop
-      expect(chromeMock.storage.local.set).toHaveBeenCalledTimes(2)
-      expect(chromeMock.storage.local.set.mock.calls[1][0]).toEqual({
-        walletLockAt: 1700000000000,
-      })
-    })
-
-    it('does not retry when the set succeeds', () => {
-      const chromeMock = {
-        runtime: { id: 'test-id', lastError: null },
-        storage: { local: { set: jest.fn() } },
-      }
-      chromeMock.storage.local.set.mockImplementation((_payload, callback) => {
-        callback()
-      })
-      global.chrome = chromeMock
-
-      const { stampWalletLock } = loadBrowserModule()
-
-      stampWalletLock(1700000000000)
-
-      expect(chromeMock.storage.local.set).toHaveBeenCalledTimes(1)
-    })
-  })
-
-  describe('stampGrantsRevoked', () => {
-    it('writes a fresh revocation epoch under grantsRevokedAt (never touched by unlock)', () => {
-      const set = jest.fn()
-      const chromeMock = {
-        runtime: { id: 'test-id', lastError: null },
-        storage: { local: { set } },
-      }
-      global.chrome = chromeMock
-
-      const { stampGrantsRevoked } = loadBrowserModule()
-
-      const before = Date.now()
-      stampGrantsRevoked()
-
-      expect(set).toHaveBeenCalledTimes(1)
-      const [payload, callback] = set.mock.calls[0]
-      // exactly { grantsRevokedAt }: no extra fields, a NUMBER stamped at
-      // lock time (the worker deletes grants with timestamp <= it)
-      expect(payload).toEqual({ grantsRevokedAt: expect.any(Number) })
-      expect(payload.grantsRevokedAt).toBeGreaterThanOrEqual(before)
-      expect(callback).toEqual(expect.any(Function))
-
-      // a failed set is retried ONCE; the retry re-stamps (a fresh
-      // Date.now() is still a valid epoch for THIS lock's witness) and the
-      // failure path must tolerate the lastError signal without throwing
-      chromeMock.runtime.lastError = { message: 'Storage unavailable' }
-      expect(() => callback()).not.toThrow()
-      expect(set).toHaveBeenCalledTimes(2)
-      expect(set.mock.calls[1][0]).toEqual({
-        grantsRevokedAt: expect.any(Number),
-      })
-    })
-
-    it('is a no-op when no storage APIs are available', () => {
-      const { stampGrantsRevoked } = loadBrowserModule()
-
-      expect(() => stampGrantsRevoked()).not.toThrow()
-    })
-
-    it('swallows storage throwing (storage unavailable)', () => {
-      global.chrome = {
-        runtime: { id: 'test-id', lastError: null },
-        storage: {
-          local: {
-            set: jest.fn(() => {
-              throw new Error('storage context gone')
-            }),
-          },
-        },
-      }
-
-      const { stampGrantsRevoked } = loadBrowserModule()
-
-      expect(() => stampGrantsRevoked()).not.toThrow()
-      expect(global.chrome.storage.local.set).toHaveBeenCalledTimes(1)
-    })
-
-    it('gives up after one retry when every set reports a lastError', () => {
-      const chromeMock = {
-        runtime: { id: 'test-id', lastError: null },
-        storage: { local: { set: jest.fn() } },
-      }
-      chromeMock.storage.local.set.mockImplementation((_payload, callback) => {
-        chromeMock.runtime.lastError = { message: 'Storage unavailable' }
-        callback()
-      })
-      global.chrome = chromeMock
-
-      const { stampGrantsRevoked } = loadBrowserModule()
-
-      stampGrantsRevoked()
-
-      // exactly one rewrite: a persistently failing storage must not loop
-      expect(chromeMock.storage.local.set).toHaveBeenCalledTimes(2)
-    })
-
-    it('does not retry when the set succeeds', () => {
-      const chromeMock = {
-        runtime: { id: 'test-id', lastError: null },
-        storage: { local: { set: jest.fn() } },
-      }
-      chromeMock.storage.local.set.mockImplementation((_payload, callback) => {
-        callback()
-      })
-      global.chrome = chromeMock
-
-      const { stampGrantsRevoked } = loadBrowserModule()
-
-      stampGrantsRevoked()
-
-      expect(chromeMock.storage.local.set).toHaveBeenCalledTimes(1)
+      expect(() => holdApprovalPanel(12)).not.toThrow()
     })
   })
 })

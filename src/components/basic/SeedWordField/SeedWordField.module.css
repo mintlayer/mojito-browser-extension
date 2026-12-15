@@ -1,0 +1,43 @@
+.field {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 46px;
+  padding: 0 10px;
+  border: 1.5px solid var(--mo-border);
+  border-radius: 13px;
+  background: var(--mo-ink-50);
+  cursor: text;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.field.invalid {
+  border-color: var(--mo-danger);
+}
+
+.field:focus-within {
+  border-color: var(--mo-accent);
+  background: var(--mo-surface);
+}
+
+.position {
+  flex-shrink: 0;
+  width: 15px;
+  font: var(--mo-text-mono-seed-index);
+  color: var(--mo-ink-400);
+  text-align: right;
+}
+
+.field .input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  outline: none;
+  font: var(--mo-text-mono-seed);
+  color: var(--mo-ink-900);
+}

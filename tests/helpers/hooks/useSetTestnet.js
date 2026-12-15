@@ -4,11 +4,16 @@ import { useLogin } from './useLogin.js'
 export const useSetTestnet = async (page) => {
   await page.getByText('Settings').click()
 
-  await page.getByRole('button', { name: 'Testnet' }).click()
+  await page.getByTestId('settings-testnet').click()
+  await page.getByRole('radio', { name: /Testnet/ }).click()
   await useLogin(page)
 
-  await expect(page.getByText('Mintlayer (ML)', { exact: true })).toBeVisible({
+  await expect(
+    page.getByTestId('crypto-item').filter({ hasText: 'Mintlayer' }),
+  ).toBeVisible({
     timeout: 30000,
   })
-  await expect(page.getByText('Bitcoin (BTC)', { exact: true })).toBeVisible()
+  await expect(
+    page.getByTestId('crypto-item').filter({ hasText: 'Bitcoin' }),
+  ).toBeVisible()
 }

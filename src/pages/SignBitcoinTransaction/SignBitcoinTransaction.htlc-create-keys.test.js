@@ -118,7 +118,6 @@ jest.mock('@Contexts', () => {
     SettingsContext: makeCtx({ networkType: 'testnet' }),
     BitcoinContext: makeCtx({ btcUtxos: [], unusedAddresses: {} }),
     MintlayerContext: makeCtx({}),
-    TransactionContext: makeCtx({}),
     ExchangeRatesContext: makeCtx({}),
   }
 })

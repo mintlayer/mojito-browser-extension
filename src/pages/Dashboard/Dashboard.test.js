@@ -7,6 +7,9 @@ const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {})
 
 jest.mock('@Hooks', () => ({
   __esModule: true,
+  useHiddenBalances: jest.requireActual(
+    '../../hooks/UseHiddenBalances/useHiddenBalances',
+  ).default,
   useBtcWalletInfo: () => ({
     balance: '0',
     fetchingBalances: false,
@@ -24,11 +27,6 @@ jest.mock('@Hooks', () => ({
   useTokenPrices: () => ({ tokenPrices: {} }),
 }))
 
-jest.mock('src/hooks/UseOneDayAgoHist/useOneDayAgoHist', () => ({
-  __esModule: true,
-  default: () => ({ historyRates: [] }),
-}))
-
 jest.mock('@APIs', () => ({
   __esModule: true,
   PriceFeed: { toFeedTicker: () => null },
@@ -38,11 +36,18 @@ jest.mock('@APIs', () => ({
 
 jest.mock('@ComposedComponents', () => ({
   __esModule: true,
+  AccountHeader: jest.requireActual(
+    '../../components/composed/AccountHeader/AccountHeader',
+  ).default,
+  BalanceSummary: jest.requireActual(
+    '../../components/composed/BalanceSummary/BalanceSummary',
+  ).default,
   PopUp: ({ children }) => <div>{children}</div>,
   AddWallet: () => null,
   TxRow: () => null,
   AssetRow: () => null,
   BeSheet: ({ children }) => <div>{children}</div>,
+  UpdateButton: () => null,
 }))
 
 jest.mock('@Contexts', () => {
@@ -57,7 +62,6 @@ jest.mock('@Contexts', () => {
     }),
     SettingsContext: makeCtx({ networkType: 'mainnet' }),
     BitcoinContext: makeCtx({}),
-    TransactionContext: makeCtx({}),
     MintlayerContext: makeCtx({
       transactions: [],
       tokenMap: {},
@@ -87,17 +91,64 @@ const renderPage = () =>
 const DashboardPage = require('./Dashboard').default
 
 describe('Dashboard — NFTs tab', () => {
+  beforeEach(() => localStorage.clear())
+
   afterAll(() => {
     errorSpy.mockRestore()
     warnSpy.mockRestore()
   })
 
-  it('shows the honest empty state while the Tokens tab is active', () => {
+  it('keeps NFT content out of the Assets tab', () => {
     renderPage()
 
     // NFT content is not rendered until the NFTs tab is selected
     expect(screen.queryByText('Dashboard NFT')).not.toBeInTheDocument()
-    expect(screen.getByText('Tokens')).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Assets' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+  })
+
+  it('shows the mobile header, balance and actions', () => {
+    renderPage()
+
+    expect(screen.getByText('Test')).toBeInTheDocument()
+    expect(screen.getByTestId('balance-summary')).toBeInTheDocument()
+    for (const label of ['Send', 'Receive', 'Swap', 'Stake']) {
+      expect(screen.getByText(label)).toBeInTheDocument()
+    }
+    expect(screen.getByRole('tab', { name: 'Activity' })).toBeInTheDocument()
+  })
+
+  it('shows no fiat balance on testnet', () => {
+    const { SettingsContext } = require('@Contexts')
+    render(
+      <MemoryRouter>
+        <SettingsContext.Provider value={{ networkType: 'testnet' }}>
+          <DashboardPage />
+        </SettingsContext.Provider>
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByTestId('balance-amount')).toHaveTextContent('—')
+    expect(screen.queryByTestId('balance-change')).not.toBeInTheDocument()
+    expect(screen.getByTestId('network-badge')).toBeInTheDocument()
+  })
+
+  it('does not link the wallet name anywhere', () => {
+    renderPage()
+
+    expect(screen.getByTestId('account-name')).toHaveTextContent('Test')
+    expect(
+      screen.queryByRole('button', { name: /Test/ }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('masks the balance from the header eye', () => {
+    renderPage()
+
+    fireEvent.click(screen.getByTestId('toggle-hidden'))
+    expect(screen.getByTestId('balance-amount')).toHaveTextContent('••••••')
   })
 
   it('renders real NFT tiles from the provider data', () => {
@@ -113,17 +164,12 @@ describe('Dashboard — NFTs tab', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('opens a chain chooser for Send instead of hardcoding the ML flow', () => {
+  it('links to the full activity page from the Activity tab', () => {
     renderPage()
 
-    fireEvent.click(screen.getByTestId('quick-send'))
-
-    // both chains are offered; picking one closes the sheet (the choice
-    // navigates to the per-chain send flow)
-    expect(screen.getByText('Mintlayer')).toBeInTheDocument()
-    expect(screen.getByText('Bitcoin')).toBeInTheDocument()
-    fireEvent.click(screen.getByText('Mintlayer'))
-    expect(screen.queryByText('Send')).not.toBeNull()
+    fireEvent.click(screen.getByRole('tab', { name: 'Activity' }))
+    expect(screen.getByTestId('activity-see-all')).toBeInTheDocument()
+    expect(screen.getByText('No activity yet')).toBeInTheDocument()
   })
 
   it('links to the full NFT page from the NFTs tab', () => {

@@ -1,0 +1,31 @@
+.action {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 44px;
+  border: 1.5px solid var(--mo-border);
+  border-radius: 14px;
+  background: transparent;
+  color: var(--mo-ink-900);
+  cursor: pointer;
+  transition:
+    border-color 150ms ease,
+    color 150ms ease;
+}
+
+.action:hover {
+  border-color: var(--mo-accent);
+  color: var(--mo-accent);
+}
+
+.action svg,
+.action svg * {
+  color: inherit;
+}
+
+.label {
+  font: var(--mo-text-mini-action);
+  color: inherit;
+}

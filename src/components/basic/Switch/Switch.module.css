@@ -1,0 +1,35 @@
+.track {
+  position: relative;
+  flex-shrink: 0;
+  width: 46px;
+  height: 28px;
+  padding: 3px;
+  border: none;
+  border-radius: var(--mo-radius-pill);
+  background: var(--mo-ink-200);
+  cursor: pointer;
+  transition: background-color 160ms ease;
+}
+
+.on {
+  background: var(--mo-accent);
+}
+
+.knob {
+  display: block;
+  width: 22px;
+  height: 22px;
+  border-radius: 11px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(14, 21, 34, 0.25);
+  transition: transform 160ms ease;
+}
+
+.on .knob {
+  transform: translateX(18px);
+}
+
+.track:disabled {
+  opacity: var(--mo-opacity-disabled-action);
+  cursor: not-allowed;
+}

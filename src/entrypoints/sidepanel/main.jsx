@@ -1,4 +1,10 @@
-import React, { useState, useEffect, useContext, useRef } from 'react'
+import React, {
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useContext,
+  useRef,
+} from 'react'
 import ReactDOM from 'react-dom/client'
 import {
   MemoryRouter,
@@ -9,16 +15,12 @@ import {
   useNavigate,
 } from 'react-router'
 import { Mintlayer, ExchangeRates } from '@APIs'
-import {
-  ConnectionErrorPopup,
-  Header,
-  PopUp,
-  Sidebar,
-} from '@ComposedComponents'
+import { ConnectionErrorPopup, Header, TabBar } from '@ComposedComponents'
 import { BrandPanel, ErrorBoundary } from '@BasicComponents'
 import { DeleteAccount } from '@ContainerComponents'
 import { isAbortError } from 'src/utils/Helpers/AbortError/AbortError'
-import { Client } from '@mintlayer/sdk'
+import { isOutage } from 'src/utils/Helpers/ConnectionCheck/ConnectionCheck'
+import { applyStoredAppearance } from 'src/utils/Helpers/Appearance/Appearance'
 
 import {
   HomePage,
@@ -26,8 +28,6 @@ import {
   RestoreAccountPage,
   SetAccountPasswordPage,
   CreateRestorePage,
-  SendBtcTransactionPage,
-  SendMlTransactionPage,
   DashboardPage,
   SettingsPage,
   StakePage,
@@ -40,13 +40,18 @@ import {
   NftPage,
   NftSendPage,
   SignChallengePage,
+  RequestSecretHashPage,
   SignInternalTransaction,
   SignExternalTransactionPage,
-  OrderSwapPage,
+  SwapPage,
   SignBitcoinTransactionPage,
   ConfirmBtcTransactionPage,
   AddressPage,
   AssetPage,
+  TransactionPage,
+  SendPage,
+  SendAmountPage,
+  LegacySendRedirect,
   ActivityPage,
   ReceivePage,
 } from '@Pages'
@@ -55,7 +60,6 @@ import {
   AccountContext,
   AccountProvider,
   SettingsProvider,
-  TransactionProvider,
   MintlayerProvider,
   BitcoinProvider,
   ExchangeRatesProvider,
@@ -65,22 +69,26 @@ import {
 import { ML } from '@Cryptos'
 import { LocalStorageService } from '@Storage'
 import { Browser } from '@Browser'
+import { usePageLeaving, useUnlockRoute } from '@Hooks'
 
-import { WalletDelegationApproval } from '../../pages/WalletDelegationApproval'
 import { useOwnPendingRequestListener } from './useOwnPendingRequestListener'
+import { useMintlayerClient } from './useMintlayerClient'
 
 import '@Assets/styles/fonts.css'
 import '@Assets/styles/constants.css'
+import '@Assets/styles/mojito-tokens.css'
 import '@Assets/styles/theme.css'
 import '@Assets/styles/index.css'
 
 document.title =
   process.env.REACT_APP_WEBSITE_NAME || 'Mojito - A Mintlayer Wallet'
 
+applyStoredAppearance()
+
 const root = ReactDOM.createRoot(document.getElementById('root'))
 
 const isExtendedView =
-  window.location.href.includes('popup.html') ||
+  window.location.href.includes('wallet.html') ||
   [':300', ':800'].some((port) => window.location.href.includes(port))
 
 if (isExtendedView) {
@@ -100,7 +108,7 @@ const App = () => {
     addresses,
     isExtended,
     removeAccountPopupOpen,
-    setRemoveAccountPopupOpen,
+    lockedAt,
   } = useContext(AccountContext)
 
   // `unlocked` is a route-change snapshot: an in-page auto-lock clears the
@@ -111,9 +119,15 @@ const App = () => {
   const { setAllDataFetching, InMemoryAccountProvider, setClient } =
     useContext(MintlayerContext)
   const { networkType } = useContext(SettingsContext)
-  const [nextAfterUnlock, setNextAfterUnlock] = useState(null)
+  const [nextAfterUnlock, setNextAfterUnlock] = useUnlockRoute({
+    lockedAt,
+    location,
+    navigate,
+    onLock: () => setAllDataFetching(false),
+  })
 
   const currentMlAddresses = addresses.mlAddresses
+  const leaving = usePageLeaving()
 
   const isConnectionAvailable = async (accountUnlocked) => {
     try {
@@ -130,8 +144,11 @@ const App = () => {
       // check's in-flight getChainTip — supersession, not an outage. The
       // next route change re-runs the check; aborts must never lock the
       // wallet out.
-      if (isAbortError(error)) return
-      if (accountUnlocked) {
+      if (isAbortError(error) || leaving.current) return
+      if (
+        accountUnlocked &&
+        (await isOutage(Mintlayer.getChainTip, () => leaving.current))
+      ) {
         console.error('Connection check failed:', error)
         setErrorPopupOpen(true)
         setAllDataFetching(false)
@@ -141,51 +158,13 @@ const App = () => {
     }
   }
 
-  const hasMintlayerAddresses =
-    !!currentMlAddresses?.mlReceivingAddresses?.length
-  useEffect(() => {
-    setClient(null)
-  }, [networkType, hasMintlayerAddresses, setClient])
-
-  useEffect(() => {
-    let cancelled = false
-    if (hasMintlayerAddresses) {
-      const initClient = async () => {
-        const clientInstance = await Client.create({
-          network: networkType,
-          apiProvider: Mintlayer.createMintlayerSdkProvider(networkType),
-          accountProvider: new InMemoryAccountProvider(
-            {
-              addressesByChain: {
-                mintlayer: {
-                  receiving: currentMlAddresses.mlReceivingAddresses || [],
-                  change: currentMlAddresses.mlChangeAddresses || [],
-                },
-              },
-            },
-            navigate,
-          ),
-        })
-        if (cancelled) return
-        await clientInstance.connect()
-        if (!cancelled) setClient(clientInstance)
-      }
-      initClient().catch((error) => {
-        if (!cancelled)
-          console.error('Failed to initialize Mintlayer Connect SDK:', error)
-      })
-    }
-    return () => {
-      cancelled = true
-    }
-  }, [
-    currentMlAddresses,
-    hasMintlayerAddresses,
-    navigate,
-    setClient,
-    InMemoryAccountProvider,
+  useMintlayerClient({
+    mlAddresses: currentMlAddresses,
     networkType,
-  ])
+    navigate,
+    AccountProvider: InMemoryAccountProvider,
+    setClient,
+  })
 
   useEffect(() => {
     const asyncInit = async () => {
@@ -196,6 +175,7 @@ const App = () => {
 
   useEffect(() => {
     const accountUnlocked = isAccountUnlocked(true)
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setUnlocked(accountUnlocked)
     accountUnlocked && isConnectionAvailable(accountUnlocked)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -212,34 +192,6 @@ const App = () => {
     storage,
     handlePendingRequestRef,
   )
-
-  useEffect(() => {
-    let cancelled = false
-    if (storage && windows) {
-      // Read THIS window's pending request. Approval requests are keyed by
-      // window id, so two approval windows can never read (and approve)
-      // each other's request. The id is recorded BEFORE the read is issued,
-      // in the same synchronous step: that binds the storage.onChanged
-      // listener to this window from that point on — a write that landed
-      // earlier is seen by this read, one that lands later by the listener.
-      windows.getCurrent((win) => {
-        if (cancelled || !win) return
-        ownWindowIdRef.current = win.id
-        const key = `pendingRequest:${win.id}`
-        storage.local.get([key], (data) => {
-          if (cancelled) return
-          const pendingRequest = data?.[key]
-          if (pendingRequest) {
-            handlePendingRequest(pendingRequest)
-          }
-        })
-      })
-    }
-    return () => {
-      cancelled = true
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [addresses, isAccountUnlocked, navigate])
 
   const handledRequestIds = useRef(new Set())
 
@@ -267,8 +219,10 @@ const App = () => {
     // here — either way the panel owns it, no popup window is needed).
     // The surface's own window id rides along so the background can
     // arbitrate when both a panel and a popup are showing the request.
-    const ackDisplayed = (winId) =>
+    const ackDisplayed = (winId) => {
+      if (!isExtended) Browser.holdApprovalPanel(winId)
       Browser.notifyApprovalDisplayed(requestId, winId)
+    }
     if (windows?.getCurrent) {
       windows.getCurrent((win) => ackDisplayed(win?.id ?? null))
     } else {
@@ -297,17 +251,6 @@ const App = () => {
           request: pendingRequest,
         },
       })
-    }
-
-    if (action === 'walletDelegate') {
-      const route = '/wallet/delegation-approval'
-      const data = { request: pendingRequest }
-      if (!accountUnlocked) {
-        setNextAfterUnlock({ route, state: data })
-        return
-      }
-      navigate(route, { state: data })
-      return
     }
 
     if (action === 'signTransaction') {
@@ -347,6 +290,18 @@ const App = () => {
       navigate('/wallet/Mintlayer/sign-challenge', {
         state: { action: 'signChallenge', request: pendingRequest },
       })
+    }
+
+    if (action === 'requestSecretHash') {
+      const target = {
+        route: '/wallet/Mintlayer/request-secret',
+        state: { action, request: pendingRequest },
+      }
+      if (!accountUnlocked) {
+        setNextAfterUnlock(target)
+        return
+      }
+      navigate(target.route, { state: target.state })
     }
 
     if (action === 'createDelegate') {
@@ -389,10 +344,37 @@ const App = () => {
   }
 
   // keep a stable handle for listeners registered once
-  // NOTE: assigned AFTER handlePendingRequest is declared — assigning above
-  // the function declaration hits the temporal dead zone and crashes the
-  // panel on every render.
-  handlePendingRequestRef.current = handlePendingRequest
+  useLayoutEffect(() => {
+    handlePendingRequestRef.current = handlePendingRequest
+  })
+
+  useEffect(() => {
+    let cancelled = false
+    if (storage && windows) {
+      // Read THIS window's pending request. Approval requests are keyed by
+      // window id, so two approval windows can never read (and approve)
+      // each other's request. The id is recorded BEFORE the read is issued,
+      // in the same synchronous step: that binds the storage.onChanged
+      // listener to this window from that point on — a write that landed
+      // earlier is seen by this read, one that lands later by the listener.
+      windows.getCurrent((win) => {
+        if (cancelled || !win) return
+        ownWindowIdRef.current = win.id
+        const key = `pendingRequest:${win.id}`
+        storage.local.get([key], (data) => {
+          if (cancelled) return
+          const pendingRequest = data?.[key]
+          if (pendingRequest) {
+            handlePendingRequest(pendingRequest)
+          }
+        })
+      })
+    }
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [addresses, isAccountUnlocked, navigate])
 
   useEffect(() => {
     const extendPath = LocalStorageService.getItem('extendPath')
@@ -408,7 +390,6 @@ const App = () => {
 
   return (
     <>
-      <Sidebar />
       {!sessionActive && <BrandPanel />}
       <div className="app-content">
         <Header />
@@ -416,11 +397,7 @@ const App = () => {
           {errorPopupOpen && (
             <ConnectionErrorPopup onClickHandle={popupButtonClickHandler} />
           )}
-          {removeAccountPopupOpen && (
-            <PopUp setOpen={setRemoveAccountPopupOpen}>
-              <DeleteAccount />
-            </PopUp>
-          )}
+          {removeAccountPopupOpen && <DeleteAccount />}
           <ErrorBoundary>
             <Routes>
               <Route
@@ -458,10 +435,6 @@ const App = () => {
                 element={<SignExternalTransactionPage />}
               />
               <Route
-                path="/wallet/delegation-approval"
-                element={<WalletDelegationApproval />}
-              />
-              <Route
                 path="/wallet/Mintlayer/sign-internal-transaction"
                 element={<SignInternalTransaction />}
               />
@@ -474,6 +447,10 @@ const App = () => {
                 element={<SignChallengePage />}
               />
               <Route
+                path="/wallet/:coinType/request-secret"
+                element={<RequestSecretHashPage />}
+              />
+              <Route
                 path="/wallet/:coinType"
                 element={
                   <Navigate
@@ -484,7 +461,7 @@ const App = () => {
               />
               <Route
                 path="/wallet/:coinType/send-btc-transaction"
-                element={<SendBtcTransactionPage />}
+                element={<LegacySendRedirect />}
               />
               <Route
                 path="/wallet/:coinType/send-btc-transaction/confirm"
@@ -492,7 +469,7 @@ const App = () => {
               />
               <Route
                 path="/wallet/:coinType/send-ml-transaction"
-                element={<SendMlTransactionPage />}
+                element={<LegacySendRedirect />}
               />
               <Route
                 path="/wallet/:coinType/staking"
@@ -537,7 +514,7 @@ const App = () => {
               />
               <Route
                 path="/wallet/:coinType/order-swap"
-                element={<OrderSwapPage />}
+                element={<SwapPage />}
               />
               <Route
                 path="/"
@@ -554,6 +531,18 @@ const App = () => {
               <Route
                 path="/activity"
                 element={<ActivityPage />}
+              />
+              <Route
+                path="/transaction/:chain/:txid"
+                element={<TransactionPage />}
+              />
+              <Route
+                path="/send"
+                element={<SendPage />}
+              />
+              <Route
+                path="/send/amount"
+                element={<SendAmountPage />}
               />
               <Route
                 path="/receive"
@@ -573,6 +562,7 @@ const App = () => {
             </Routes>
           </ErrorBoundary>
         </main>
+        {sessionActive && <TabBar />}
       </div>
     </>
   )
@@ -585,11 +575,9 @@ root.render(
         <MintlayerProvider>
           <BitcoinProvider>
             <ExchangeRatesProvider>
-              <TransactionProvider>
-                <MemoryRouter>
-                  <App />
-                </MemoryRouter>
-              </TransactionProvider>
+              <MemoryRouter>
+                <App />
+              </MemoryRouter>
             </ExchangeRatesProvider>
           </BitcoinProvider>
         </MintlayerProvider>

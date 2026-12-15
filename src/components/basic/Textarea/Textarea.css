@@ -2,17 +2,31 @@
   width: 100%;
   padding: 15px 15px 30px;
   resize: none;
-  border: 1px solid var(--be-line);
-  border-radius: var(--round-size);
+  border: 1.5px solid var(--mo-border);
+  border-radius: var(--mo-radius-md);
   /* UA default would be white in light color-scheme. */
-  background: var(--be-bg-2);
-  color: var(--be-text-0);
+  background: var(--mo-ink-50);
+  color: var(--mo-ink-900);
+  font: var(--mo-text-input);
+  outline: none;
+  transition:
+    border-color 0.2s ease-in-out,
+    background-color 0.2s ease-in-out;
+}
+
+.textarea::placeholder {
+  color: var(--mo-ink-400);
+}
+
+.textarea:focus {
+  background: var(--mo-surface);
+  border-color: var(--mo-accent);
 }
 
 .textarea-invalid {
-  border-bottom: 2px solid rgb(var(--color-red));
+  border-color: var(--mo-danger);
 }
 
 .textarea-valid {
-  border-bottom: 2px solid rgb(var(--color-main-green));
+  border-color: var(--mo-accent);
 }

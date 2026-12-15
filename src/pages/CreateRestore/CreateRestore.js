@@ -1,7 +1,8 @@
 import { useContext } from 'react'
 import { useNavigate } from 'react-router'
 
-import { Button, MojitoLogo, PageWrapper } from '@BasicComponents'
+import { BrandBottomLogo, Button, Icon, PageWrapper } from '@BasicComponents'
+import { LegalFooter, TrustBadgeRow } from '@ComposedComponents'
 import { AccountContext } from '@Contexts'
 import { LocalStorageService } from '@Storage'
 
@@ -19,9 +20,9 @@ const CreateRestorePage = () => {
     window.open(
       typeof browser !== 'undefined'
         ? // eslint-disable-next-line no-undef
-          browser.runtime.getURL('popup.html')
+          browser.runtime.getURL('wallet.html')
         : // eslint-disable-next-line no-undef
-          chrome.runtime.getURL('popup.html'),
+          chrome.runtime.getURL('wallet.html'),
       '_blank',
       LocalStorageService.setItem('extendPath', dest),
     )
@@ -40,63 +41,52 @@ const CreateRestorePage = () => {
 
   return (
     <PageWrapper className={styles.pageWrapper}>
+      <BrandBottomLogo />
       <div
         data-testid="create-restore"
         className={styles.page}
       >
-        <div className={styles.center}>
-          <div className={styles.logo}>
-            <MojitoLogo size={88} />
-          </div>
-          <h1 className={styles.title}>Mojito</h1>
+        <div className={styles.content}>
+          <h1 className={styles.wordmark}>Mojito</h1>
+          <h2 className={styles.title}>A fresh way to hold Mintlayer assets</h2>
           <p className={styles.subtitle}>
-            Self-custody wallet for Bitcoin and Mintlayer.
-            <br />
-            Your keys never leave this browser.
+            Self-custody wallet for Bitcoin and Mintlayer tokens. Live prices,
+            fast swaps, no custodians.
           </p>
-          <div className={styles.chips}>
-            <span className={`${styles.chip} ${styles.chipAmber}`}>
-              <span className={styles.dot} />
-              Bitcoin
-            </span>
-            <span className={`${styles.chip} ${styles.chipTeal}`}>
-              <span className={styles.dot} />
-              Mintlayer
-            </span>
+          <div className={styles.actions}>
+            <Button
+              onClickHandle={goToSetAccountPage}
+              extraStyleClasses={[styles.action, styles.primaryAction]}
+            >
+              Create a new wallet
+              <Icon
+                name="arrow_up_right"
+                size={17}
+                stroke={2.2}
+              />
+            </Button>
+            <Button
+              alternate
+              onClickHandle={goToRestoreAccountPage}
+              extraStyleClasses={[styles.action]}
+            >
+              Import existing wallet
+              <Icon
+                name="arrow_up_right"
+                size={17}
+                stroke={2.2}
+              />
+            </Button>
+          </div>
+          <div className={styles.trust}>
+            <TrustBadgeRow />
           </div>
         </div>
-        <div className={styles.buttons}>
-          <Button
-            onClickHandle={goToSetAccountPage}
-            extraStyleClasses={[styles.primaryButton]}
-          >
-            Create a new wallet
-          </Button>
-          <Button
-            onClickHandle={goToRestoreAccountPage}
-            extraStyleClasses={[styles.secondaryButton]}
-          >
-            I already have a recovery phrase
-          </Button>
-          <p className={styles.terms}>
-            By continuing you agree to the{' '}
-            <a
-              href="https://mintlayer.com"
-              target="_blank"
-              rel="noreferrer"
-            >
-              Terms
-            </a>{' '}
-            and{' '}
-            <a
-              href="https://mintlayer.com"
-              target="_blank"
-              rel="noreferrer"
-            >
-              Privacy policy
-            </a>
-            .
-          </p>
+        <div className={styles.footer}>
+          <LegalFooter
+            termsUrl="https://mintlayer.com"
+            privacyUrl="https://mintlayer.com"
+          />
         </div>
       </div>
     </PageWrapper>

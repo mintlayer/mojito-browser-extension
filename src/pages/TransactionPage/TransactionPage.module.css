@@ -1,0 +1,19 @@
+.pageWrapper {
+  padding: 0;
+  background: var(--mo-surface);
+}
+
+.page {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: var(--page-max-width);
+  height: 100%;
+  margin: 0 auto;
+  padding-top: 14px;
+  animation: be-fade-in 400ms ease both;
+}
+
+.page > * {
+  flex-shrink: 0;
+}

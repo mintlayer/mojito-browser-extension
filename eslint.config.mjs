@@ -91,7 +91,7 @@ export default [
     },
   },
   {
-    files: ['src/**/*.js'],
+    files: ['src/**/*.{js,jsx}'],
     ignores: ['src/version/*.js'],
     plugins: {
       react: reactPlugin,

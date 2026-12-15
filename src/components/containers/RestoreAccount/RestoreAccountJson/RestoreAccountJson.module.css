@@ -1,12 +1,6 @@
-.accountForm {
-  margin-top: 4rem;
-}
-
-.submitIcon {
-  margin-left: var(--space-sm);
-  width: 15px;
-}
-
-.submitButton:hover:not(:disabled) .submitIcon {
-  animation: moveArrowRight 0.3s ease-in-out;
+.error {
+  min-height: 18px;
+  margin-top: 10px;
+  font: var(--mo-text-field-error);
+  color: var(--mo-danger);
 }

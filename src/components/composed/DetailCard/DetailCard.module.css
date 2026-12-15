@@ -1,0 +1,73 @@
+.card {
+  border: 1px solid var(--mo-border);
+  border-radius: 20px;
+  background: var(--mo-surface);
+}
+
+.row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 13px 15px;
+}
+
+.row + .row {
+  border-top: 1px solid var(--mo-border);
+}
+
+.label {
+  flex-shrink: 0;
+  font: var(--mo-text-detail-label);
+  color: var(--mo-ink-500);
+}
+
+.value,
+.valueMono {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  text-align: right;
+  color: var(--mo-ink-900);
+  overflow-wrap: anywhere;
+}
+
+.value {
+  font: var(--mo-text-detail-value);
+  font-variant-numeric: var(--mo-numeric-detail-value);
+}
+
+.valueMono {
+  font: var(--mo-text-detail-mono);
+  user-select: text;
+}
+
+.accent {
+  color: var(--mo-accent);
+}
+
+.value *,
+.valueMono * {
+  font: inherit;
+  color: inherit;
+}
+
+.emphasis {
+  background: var(--mo-accent-faint);
+}
+
+.emphasis .label {
+  font: var(--mo-text-detail-label-strong);
+  color: var(--mo-ink-900);
+}
+
+.value .caption,
+.valueMono .caption {
+  flex-basis: 100%;
+  font: var(--mo-text-detail-label);
+  color: var(--mo-ink-400);
+}

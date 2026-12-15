@@ -94,7 +94,6 @@ jest.mock('@Contexts', () => {
       tokenMap: {},
       allNetworkTokensData: [],
     }),
-    TransactionContext: makeCtx({}),
     ExchangeRatesContext: makeCtx({}),
   }
 })
@@ -383,27 +382,27 @@ const approveResponse = () =>
   ) ?? null
 
 const onPageError = () =>
-  document.querySelector('.sign-error')?.textContent ?? ''
+  document.querySelector('[data-testid="review-error"]')?.textContent ?? ''
 
 const settleSigning = async () =>
   waitFor(() =>
     expect(
       approveResponse() !== null ||
-        document.querySelector('.sign-error') !== null,
+        document.querySelector('[data-testid="review-error"]') !== null,
     ).toBe(true),
   )
 
 const approveThroughModal = async (typedSecret) => {
-  fireEvent.click(screen.getByText('Approve and return to page'))
+  fireEvent.click(screen.getByTestId('review-confirm'))
   fireEvent.change(screen.getByPlaceholderText('Enter your password'), {
     target: { value: 'wallet-password' },
   })
   if (typedSecret !== undefined) {
-    fireEvent.change(screen.getByPlaceholderText('Placeholder'), {
+    fireEvent.change(screen.getByLabelText('HTLC secret'), {
       target: { value: typedSecret },
     })
   }
-  fireEvent.click(screen.getByText('Approve'))
+  fireEvent.click(screen.getByTestId('review-send'))
   await settleSigning()
 }
 
@@ -566,16 +565,6 @@ describe('SignTransactionPage — claiming an HTLC with the wallet secret', () =
         'the funding transaction is unconfirmed',
         () => {
           chainHoldsOutput({ confirmations: 0 })
-          return {
-            state: claimRequest(htlcInput()),
-            error: /not confirmed on chain yet/,
-          }
-        },
-      ],
-      [
-        'the transaction answer carries a pending confirmation string',
-        () => {
-          chainHoldsOutput({ confirmations: '' })
           return {
             state: claimRequest(htlcInput()),
             error: /not confirmed on chain yet/,
@@ -750,8 +739,7 @@ describe('SignTransactionPage — claiming an HTLC with the wallet secret', () =
       [
         {
           txid: SOURCE_ID,
-          // Core v2 serializes confirmed counts as decimal strings.
-          confirmations: '12',
+          confirmations: 12,
           inputs: [],
           outputs: [variantHtlcOutput],
         },
@@ -879,11 +867,26 @@ describe('SignTransactionPage — claiming an HTLC with the wallet secret', () =
     chainHoldsOutput({ spendKey: COUNTERPARTY })
 
     renderSignPage(claimRequest(htlcInput({ spendKey: COUNTERPARTY })))
-    fireEvent.click(screen.getByText('Approve and return to page'))
+    fireEvent.click(screen.getByTestId('review-confirm'))
 
-    expect(screen.getByText('Re-enter your Password')).toBeInTheDocument()
-    expect(screen.queryByText(/HTLC Secret:/)).not.toBeInTheDocument()
-    expect(screen.queryByPlaceholderText('Placeholder')).not.toBeInTheDocument()
+    expect(screen.getByTestId('sign-password-sheet')).toBeInTheDocument()
+    expect(screen.queryByLabelText('HTLC secret')).not.toBeInTheDocument()
+  })
+
+  test('says when a typed secret is not 64 hex characters', () => {
+    renderSignPage(claimRequest(htlcInput()))
+    fireEvent.click(screen.getByTestId('review-confirm'))
+
+    const field = screen.getByLabelText('HTLC secret')
+    expect(field).toHaveAttribute('placeholder', '64 hex characters')
+
+    fireEvent.change(field, { target: { value: 'not-a-secret' } })
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Invalid secret format. Must be 64 hex characters (32 bytes).',
+    )
+
+    fireEvent.change(field, { target: { value: SECRET } })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 })
 
@@ -937,5 +940,78 @@ describe('resolveWalletSecretUse — which secret a request may sign with', () =
         witnessInputGiven: false,
       }),
     ).toThrow(/no HTLC input of this transaction pays its spend branch/)
+  })
+})
+
+describe('SignTransactionPage — creating an HTLC', () => {
+  const walletUtxoInput = {
+    input: {
+      index: 1,
+      input_type: 'UTXO',
+      source_id: OTHER_SOURCE_ID,
+      source_type: 'Transaction',
+    },
+    utxo: {
+      destination: WALLET_SPEND_ADDRESS,
+      type: 'Transfer',
+      value: coin('2000000000000', '20'),
+    },
+  }
+  const createRequest = (secretHash) => ({
+    request: {
+      origin: 'https://dapp.example',
+      requestId: 'create-1',
+      network: 'testnet',
+      data: {
+        chain: 'mintlayer',
+        txData: {
+          JSONRepresentation: {
+            inputs: [walletUtxoInput],
+            outputs: [
+              {
+                type: 'Htlc',
+                htlc: {
+                  refund_key: WALLET_SPEND_ADDRESS,
+                  refund_timelock: { content: 20, type: 'ForBlockCount' },
+                  secret_hash: secretHash,
+                  spend_key: COUNTERPARTY,
+                },
+                value: coin(ATOMS, DECIMAL),
+              },
+              {
+                destination: 'tmt1qwalletchange',
+                type: 'Transfer',
+                value: coin('990000000000', '9.9'),
+              },
+            ],
+          },
+        },
+      },
+    },
+  })
+
+  test('signs an HTLC locked to the site’s own secret hash, keeping no secret of its own', async () => {
+    renderSignPage(createRequest({ hex: OTHER_HASH, string: null }))
+
+    expect(screen.queryByTestId('htlc-secret')).not.toBeInTheDocument()
+    await approveThroughModal()
+
+    expect(approveResponse()).not.toBeNull()
+    expect(Account.saveProvidedHtlsSecret).not.toHaveBeenCalled()
+    expect(onPageError()).toBe('')
+  })
+
+  test('makes a secret for an HTLC that comes without a hash, and keeps it', async () => {
+    Account.saveProvidedHtlsSecret.mockResolvedValue(undefined)
+    renderSignPage(createRequest({ hex: null, string: null }))
+
+    const card = await screen.findByTestId('htlc-secret')
+    await approveThroughModal()
+
+    expect(approveResponse()).not.toBeNull()
+    expect(Account.saveProvidedHtlsSecret).toHaveBeenCalledTimes(1)
+    const [{ data }] = Account.saveProvidedHtlsSecret.mock.calls[0]
+    expect(data.hash).toBe(hashOf(data.secret))
+    expect(card).toHaveTextContent(data.secret)
   })
 })

@@ -1,217 +1,248 @@
-import { useContext } from 'react'
+import { useContext, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 
-import { TxRow } from '@ComposedComponents'
-import { AccountContext, BitcoinContext, MintlayerContext } from '@Contexts'
 import {
-  PageWrapper,
-  TokenIcon,
-  LivePill,
-  ChainBadge,
-  KV,
-  Eyebrow,
-  Sparkline,
-  Button,
-} from '@BasicComponents'
+  CopyButton,
+  DetailCard,
+  HoldingHero,
+  LockedEntry,
+  ScreenTitle,
+  TxRow,
+} from '@ComposedComponents'
+import { MintlayerContext, SettingsContext } from '@Contexts'
+import { Button, Icon, NetworkBadge, PageWrapper, Tag } from '@BasicComponents'
+import { badgeOfAsset } from '../../components/basic/TokenBadge/TokenBadge'
 import {
-  useExchangeRates,
-  useOneDayAgoHist,
   useBtcWalletInfo,
+  useExchangeRates,
+  useHiddenBalances,
   useMlWalletInfo,
+  useOneDayAgoExchangeRates,
+  useTokenPrices,
 } from '@Hooks'
-import { CopyButton } from '@ComposedComponents'
-import { ML, Transactions, BTC } from '@Helpers'
-const { adaptDesignTx } = Transactions
+import {
+  Holding,
+  Locks,
+  ML,
+  NumbersHelper,
+  Portfolio,
+  Transactions,
+} from '@Helpers'
+import { PriceFeed } from '@APIs'
+import { AppInfo } from '@Constants'
 
 import styles from './AssetPage.module.css'
 
-/**
- * Asset detail screen from the design (doc/ be-home.jsx AssetScreenBE).
- * Real data for BTC, ML and Mintlayer tokens (via MintlayerContext
- * `tokenBalances`, enriched from GET /token/:tokenId).
- */
+const GONE = 'This wallet no longer holds it.'
+const LOOKING = 'Looking up your wallet…'
+
 const AssetPage = () => {
   const { id } = useParams()
   const navigate = useNavigate()
-  const { addresses } = useContext(AccountContext)
-  const { unusedAddresses: btcUnused } = useContext(BitcoinContext)
-  const { tokenBalances } = useContext(MintlayerContext)
+  const { networkType } = useContext(SettingsContext)
+  const {
+    tokenBalances,
+    lockedBalance,
+    lockedUtxos,
+    transactions: mlTransactions,
+    currentHeight,
+    fetchingTokens,
+  } = useContext(MintlayerContext)
+  const { hidden } = useHiddenBalances()
+  const [now] = useState(() => Math.floor(Date.now() / 1000))
 
   const isBtc = id === 'Bitcoin'
   const isMl = id === 'Mintlayer'
-  const isReal = isBtc || isMl
+  const isTestnet = networkType === AppInfo.NETWORK_TYPES.TESTNET
 
   const btcInfo = useBtcWalletInfo()
-  // Token mode for Mintlayer token ids (token-scoped balance + txs),
-  // full ML wallet info for coins.
   const mlInfo = useMlWalletInfo(id)
   const { exchangeRate: btcRate } = useExchangeRates('btc', 'usd')
   const { exchangeRate: mlRate } = useExchangeRates('ml', 'usd')
-  const { historyRates: btcHist } = useOneDayAgoHist('btc', 'usd')
-  const { historyRates: mlHist } = useOneDayAgoHist('ml', 'usd')
+  const { yesterdayExchangeRate: btcYesterday } = useOneDayAgoExchangeRates(
+    'btc',
+    'usd',
+  )
+  const { yesterdayExchangeRate: mlYesterday } = useOneDayAgoExchangeRates(
+    'ml',
+    'usd',
+  )
+  const { tokenPrices } = useTokenPrices()
 
-  const tokenData = isReal ? null : (tokenBalances?.[id] ?? null)
+  const token = isBtc || isMl ? null : (tokenBalances?.[id] ?? null)
+  const ticker = token?.token_info?.token_ticker?.string
+  const tokenPrice = ticker
+    ? tokenPrices?.[PriceFeed.toFeedTicker(ticker)]
+    : undefined
 
-  const ticker = isBtc
-    ? 'BTC'
-    : isMl
-      ? 'ML'
-      : tokenData?.token_info?.token_ticker?.string || 'TKN'
-  const name = isBtc ? 'Bitcoin' : isMl ? 'Mintlayer' : ticker
-  const chain = isBtc ? 'Bitcoin' : 'Mintlayer'
+  const detail = Holding.holdingDetail({
+    id,
+    amount:
+      NumbersHelper.floatStringToNumber(
+        (isBtc ? btcInfo.balance : mlInfo.balance) ?? 0,
+      ) || 0,
+    token,
+    price: isBtc ? btcRate : isMl ? mlRate : tokenPrice,
+    yesterdayPrice: isBtc ? btcYesterday : isMl ? mlYesterday : undefined,
+    isTestnet,
+  })
 
-  // Coin balances come formatted as strings; token balances are numbers.
-  const amount = isBtc
-    ? Number(btcInfo.balance?.replace?.(/,/g, '') || 0)
-    : Number(mlInfo.balance ?? 0)
-  const price = isBtc ? btcRate : isMl ? mlRate : undefined
-  const fiat = price != null ? amount * price : undefined
-  const spark = isBtc
-    ? Object.values(btcHist || {})
-    : isMl
-      ? Object.values(mlHist || {})
-      : []
-  const change24h =
-    spark.length > 1 && spark[0]
-      ? ((spark[spark.length - 1] - spark[0]) / spark[0]) * 100
-      : null
+  if (!detail) {
+    return (
+      <PageWrapper className={styles.pageWrapper}>
+        <div
+          className={styles.page}
+          data-testid="asset-page"
+        >
+          <p
+            className={styles.waiting}
+            data-testid="asset-missing"
+          >
+            {fetchingTokens ? LOOKING : GONE}
+          </p>
+        </div>
+      </PageWrapper>
+    )
+  }
 
-  const realTxs = (isBtc ? btcInfo.transactions : mlInfo.transactions) || []
-  const txRows = realTxs
-    .slice(0, 12)
-    .map((tx) => adaptDesignTx(tx, ticker, chain))
+  const locks = isMl
+    ? Locks.lockSummary(
+        Locks.activeLocks(
+          lockedUtxos || [],
+          mlTransactions || [],
+          currentHeight,
+        ),
+        now,
+      )
+    : null
+  const activity = (
+    (isBtc ? btcInfo.transactions : mlInfo.transactions) || []
+  ).map((tx) => {
+    const t = Transactions.adaptDesignTx(tx, detail.symbol, detail.chain)
+    const path = Transactions.transactionPath(t)
+    return { ...t, hidden, onClick: path ? () => navigate(path) : undefined }
+  })
 
-  const sendTarget = isBtc
-    ? '/wallet/Bitcoin/send-btc-transaction'
-    : isMl
-      ? '/wallet/Mintlayer/send-ml-transaction'
-      : `/wallet/${id}/send-ml-transaction`
-  const receiveAddress = isBtc
-    ? BTC.getBtcAddressString(
-        addresses?.btcAddresses?.btcReceivingAddresses?.[0],
-      ) || btcUnused?.receivingAddress
-    : addresses?.mlAddresses?.mlReceivingAddresses?.[0] ||
-      mlInfo.unusedAddresses?.receive
+  const identity =
+    detail.type === 'token' ? (
+      <>
+        {ML.formatAddress(id, 24)}
+        <CopyButton content={id} />
+      </>
+    ) : (
+      detail.identity.value
+    )
 
   return (
     <PageWrapper className={styles.pageWrapper}>
-      <div className={styles.page}>
-        <div className={styles.header}>
-          <TokenIcon
-            symbol={ticker}
-            size={48}
-            iconUri={tokenData?.token_info?.icon_uri?.string}
-            native={isBtc || isMl}
-          />
-          <div className={styles.assetName}>{name}</div>
-          <div className={styles.amount}>
-            {amount.toLocaleString(undefined, { maximumFractionDigits: 8 })}
-          </div>
-          <div className={styles.ticker}>{ticker}</div>
-          <div className={styles.fiatLine}>
-            {fiat != null && (
-              <span className={styles.fiat}>
-                {fiat.toLocaleString(undefined, {
-                  minimumFractionDigits: 2,
-                  maximumFractionDigits: 2,
-                })}{' '}
-                $
-              </span>
+      <div
+        className={styles.page}
+        data-testid="asset-page"
+      >
+        <div className={styles.scroll}>
+          <div className={styles.gutter}>
+            <div className={styles.title}>
+              <ScreenTitle
+                title={detail.name}
+                trailing={
+                  <>
+                    {detail.type === 'token' && <Tag c="grey">Token</Tag>}
+                    <NetworkBadge isTestnet={isTestnet} />
+                  </>
+                }
+              />
+            </div>
+            <HoldingHero
+              badge={badgeOfAsset(detail)}
+              balance={detail.balance}
+              symbol={detail.symbol}
+              worth={detail.worth}
+              change={detail.change}
+              hidden={hidden}
+            />
+
+            <div className={styles.actions}>
+              <Button
+                extraStyleClasses={[styles.action]}
+                onClickHandle={() =>
+                  navigate('/send', { state: { asset: id } })
+                }
+                dataTestId="asset-send"
+              >
+                Send
+                <Icon
+                  name="arrow_up"
+                  size={17}
+                  stroke={2.1}
+                />
+              </Button>
+              <Button
+                alternate
+                extraStyleClasses={[styles.action]}
+                onClickHandle={() =>
+                  navigate('/receive', { state: { chain: detail.chain } })
+                }
+                dataTestId="asset-receive"
+              >
+                Receive
+                <Icon
+                  name="arrow_dn"
+                  size={17}
+                  stroke={2.1}
+                />
+              </Button>
+            </div>
+
+            {locks && (
+              <div className={styles.locked}>
+                <LockedEntry
+                  title={`${
+                    hidden
+                      ? Portfolio.MASK_AMOUNT
+                      : Portfolio.formatExactDigits(
+                          lockedBalance,
+                          AppInfo.ML_DECIMALS,
+                        )
+                  } ML locked`}
+                  caption={`${locks.count} ${
+                    locks.count === 1 ? 'lock' : 'locks'
+                  } · next unlock in ${locks.next}`}
+                  onClick={() => navigate('/wallet/Mintlayer/locked-balance')}
+                />
+              </div>
             )}
-            {change24h != null && <LivePill value={change24h} />}
-          </div>
-          <div className={styles.badges}>
-            <ChainBadge chain={chain} />
-          </div>
-        </div>
 
-        {spark.length > 1 && (
-          <div className={styles.chartCard}>
-            <Sparkline
-              data={spark}
-              width={320}
-              height={70}
-              color="var(--be-amber)"
-              responsive
-            />
+            <div className={styles.meta}>
+              <DetailCard
+                rows={[
+                  { label: 'Price', value: detail.price },
+                  { label: 'Network', value: detail.network },
+                  {
+                    label: detail.identity.label,
+                    value: identity,
+                    mono: true,
+                  },
+                ]}
+              />
+            </div>
+
+            <p className={styles.label}>Activity</p>
           </div>
-        )}
 
-        <div className={styles.actions}>
-          <Button
-            extraStyleClasses={[styles.actionButton]}
-            onClickHandle={() => navigate(sendTarget)}
-          >
-            Send
-          </Button>
-          <Button
-            extraStyleClasses={[styles.actionSecondary]}
-            onClickHandle={() =>
-              navigate('/receive', {
-                state: { chain: isBtc ? 'Bitcoin' : 'Mintlayer' },
-              })
-            }
-          >
-            Receive
-          </Button>
-        </div>
-
-        {receiveAddress && (
-          <div className={styles.addressCard}>
-            <KV
-              rows={[
-                [
-                  isBtc ? 'BTC address' : 'ML address',
-                  `${receiveAddress.slice(0, 10)}…${receiveAddress.slice(-8)}`,
-                ],
-              ]}
-            />
-          </div>
-        )}
-
-        {tokenData && (
-          <div className={styles.section}>
-            <Eyebrow>Token info</Eyebrow>
-            <div className={styles.kvGap} />
-            <KV
-              rows={[
-                ['Ticker', ticker],
-                [
-                  'Token ID',
-                  <span
-                    key="token-id"
-                    className={styles.valueLine}
-                  >
-                    {ML.formatAddress(id, 24)}
-                    <CopyButton content={id} />
-                  </span>,
-                ],
-                ['Decimals', tokenData.token_info?.number_of_decimals ?? '—'],
-                [
-                  'Balance',
-                  amount.toLocaleString(undefined, {
-                    maximumFractionDigits: 8,
-                  }),
-                ],
-              ]}
-            />
-          </div>
-        )}
-
-        <div className={styles.section}>
-          <div className={styles.sectionTitle}>Activity</div>
-          <div className={styles.card}>
-            {txRows.length ? (
-              txRows.map((t, i) => (
+          {activity.length ? (
+            <div className={styles.list}>
+              {activity.map((t, i) => (
                 <TxRow
-                  key={i}
+                  key={`${t.hash}-${i}`}
                   t={t}
                 />
-              ))
-            ) : (
-              <div className={styles.empty}>No {ticker} transactions</div>
-            )}
-          </div>
+              ))}
+            </div>
+          ) : (
+            <p className={`${styles.gutter} ${styles.empty}`}>
+              No {detail.symbol} transactions yet.
+            </p>
+          )}
         </div>
       </div>
     </PageWrapper>

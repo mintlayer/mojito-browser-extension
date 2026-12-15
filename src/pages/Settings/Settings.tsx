@@ -7,64 +7,79 @@ interface SettingsPageProps {
 }
 
 const SettingsPage = ({ unlocked }: SettingsPageProps) => {
-  const sections = [
+  const groups = [
     {
-      title: 'Network',
-      key: 'network',
+      title: 'General',
+      key: 'general',
       visible: true,
-      items: [{ key: 'testnet', component: <Settings.SettingsTestnet /> }],
+      rows: [
+        <Settings.SettingsAppearance key="appearance" />,
+        <Settings.SettingsTestnet key="network" />,
+      ],
+    },
+    {
+      title: 'Security',
+      key: 'security',
+      visible: unlocked,
+      rows: [
+        <Settings.SettingsPasskey key="passkey" />,
+        <Settings.SettingsLock key="lock" />,
+        <Settings.SettingsHideBalances key="hide-balances" />,
+      ],
     },
     {
       title: 'Wallet',
       key: 'wallet',
-      visible: unlocked,
-      items: [
-        { key: 'backup', component: <Settings.SettingsBackup /> },
-        {
-          key: 'recovery-verification',
-          component: <Settings.SettingsRecoveryVerification />,
-        },
-        { key: 'delete', component: <Settings.SettingsDelete /> },
-      ],
-    },
-    {
-      title: 'Passkey',
-      key: 'passkey',
-      visible: unlocked,
-      content: <Settings.SettingsPasskey />,
-    },
-    {
-      title: 'Connections',
-      key: 'connections',
       visible: true,
-      content: <Settings.SettingsConnections />,
+      rows: [
+        ...(unlocked
+          ? [
+              <Settings.SettingsBackup key="backup" />,
+              <Settings.SettingsDelete key="delete" />,
+            ]
+          : []),
+        <Settings.SettingsConnections key="connections" />,
+      ],
     },
     {
       title: 'About',
       key: 'about',
       visible: true,
-      content: <Settings.SettingsAbout />,
+      rows: [<Settings.SettingsAbout key="about" />],
     },
   ]
 
+  const sectionsOf = (list: typeof groups) =>
+    list.map((group) =>
+      group.visible ? (
+        <Settings.SettingsSection
+          key={group.key}
+          title={group.title}
+        >
+          {group.rows}
+        </Settings.SettingsSection>
+      ) : null,
+    )
+
   return (
-    <PageWrapper>
-      <div className={styles.wrapper}>
-        {sections.map((section) =>
-          section.visible ? (
-            <Settings.SettingsSection
-              key={section.key}
-              title={section.title}
-            >
-              {section.content ||
-                section.items?.map((item) => (
-                  <Settings.SettingsSection.Item key={item.key}>
-                    {item.component}
-                  </Settings.SettingsSection.Item>
-                ))}
-            </Settings.SettingsSection>
-          ) : null,
-        )}
+    <PageWrapper className={styles.pageWrapper}>
+      <div
+        className={styles.wrapper}
+        data-testid="settings-page"
+      >
+        <h1 className={styles.title}>Settings</h1>
+        <div
+          className={styles.column}
+          data-testid="settings-column"
+        >
+          {sectionsOf(groups.slice(0, 2))}
+        </div>
+        <div
+          className={styles.column}
+          data-testid="settings-column"
+        >
+          {sectionsOf(groups.slice(2))}
+        </div>
       </div>
     </PageWrapper>
   )

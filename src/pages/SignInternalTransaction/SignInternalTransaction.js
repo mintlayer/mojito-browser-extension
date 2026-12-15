@@ -1,88 +1,33 @@
 import { useLocation, useNavigate } from 'react-router'
-import { SignTransaction as SignTxHelpers, ML as MLHelpers } from '@Helpers'
+import {
+  SignTransaction as SignTxHelpers,
+  Pending,
+  Send,
+  TransactionAmounts,
+  Transactions,
+} from '@Helpers'
 import { MOCKS } from './mocks'
-import { Button, Error, PageWrapper } from '@BasicComponents'
-import { PopUp, TextField, Loading } from '@ComposedComponents'
+import { Button, Error, PageWrapper, TextLink } from '@BasicComponents'
+import {
+  BeSheet,
+  ConfirmCredential,
+  SentScreen,
+  confirmTitle,
+} from '@ComposedComponents'
 import { SignTransaction } from '@ContainerComponents'
 import { Mintlayer } from '@APIs'
-import { LocalStorageService } from '@Storage'
 
 import styles from './SignInternalTransaction.module.css'
-import { useState, useContext, useEffect } from 'react'
+import { useState, useContext } from 'react'
 import { Network } from '../../services/Crypto/Mintlayer/@mintlayerlib-js'
 
 import { AppInfo } from '@Constants'
+import { PASSKEY_FAILED, usePasskeyConfirm } from '@Hooks'
 import { Account } from '@Entities'
 import { ML } from '@Cryptos'
 import { AccountContext, SettingsContext, MintlayerContext } from '@Contexts'
-import { VerticalGroup, CenteredLayout } from '@LayoutComponents'
 
-const TxResult = ({ transactionTxid }) => {
-  const navigate = useNavigate()
-  const goBackToWallet = () => {
-    navigate('/dashboard')
-  }
-  return (
-    <VerticalGroup bigGap>
-      <h2>Your transaction was sent.</h2>
-      <h3 className="result-title">Txid: {transactionTxid.tx_id}</h3>
-      <CenteredLayout>
-        <Button onClickHandle={goBackToWallet}>Back to wallet</Button>
-      </CenteredLayout>
-    </VerticalGroup>
-  )
-}
-
-// Optimistic local bookkeeping after a successful broadcast: a failure here
-// must never make an already-sent transaction look like a failure to the user.
-const recordUnconfirmedTransaction = ({
-  txPreviewInfo,
-  broadcastResult,
-  transactionJSONrepresentation,
-  networkName,
-}) => {
-  try {
-    const account = LocalStorageService.getItem('unlockedAccount')
-
-    if (!account?.name) {
-      return
-    }
-
-    const unconfirmedTransactionString = MLHelpers.getUnconfirmedTransactionKey(
-      account.name,
-      networkName,
-    )
-    const unconfirmedTransactions =
-      LocalStorageService.getItem(unconfirmedTransactionString) || []
-
-    unconfirmedTransactions.push({
-      direction: 'out',
-      type: 'Unconfirmed',
-      destAddress: txPreviewInfo.destination || broadcastResult.tx_id,
-      value: txPreviewInfo.amount || 0,
-      confirmations: 0,
-      date: '',
-      txid: broadcastResult.tx_id,
-      fee: txPreviewInfo.fee || '',
-      isConfirmed: false,
-      mode: txPreviewInfo.action || 'transfer',
-      poolId: '',
-      delegationId: '',
-      usedUtxosOutpoints: transactionJSONrepresentation.inputs
-        .filter(({ input }) => input.input_type === 'UTXO')
-        .map(({ input: { index, source_id } }) => ({ index, source_id })),
-    })
-    LocalStorageService.setItem(
-      unconfirmedTransactionString,
-      unconfirmedTransactions,
-    )
-  } catch (bookkeepingError) {
-    console.error(
-      'Failed to record the unconfirmed transaction locally:',
-      bookkeepingError,
-    )
-  }
-}
+const keepOpen = () => {}
 
 export const SignTransactionPage = () => {
   const { state: external_state } = useLocation()
@@ -94,23 +39,10 @@ export const SignTransactionPage = () => {
   // declaration is a temporal-dead-zone crash on every render.
   const { addresses, accountID } = useContext(AccountContext)
 
-  const [hasPasskey, setHasPasskey] = useState(false)
-
-  useEffect(() => {
-    if (!accountID) return
-    let cancelled = false
-    Account.hasPasskey(accountID).then((has) => {
-      if (!cancelled) setHasPasskey(has)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [accountID])
-  const [usePasswordEntry, setPasswordEntry] = useState(false)
+  const { passkeyMode, toPassword, toPasskey } = usePasskeyConfirm(accountID)
   const [sendingTransaction, setSendingTransaction] = useState(false)
   const [transactionId, setTransactionId] = useState(null)
   const [txErrorMessage, setTxErrorMessage] = useState(null)
-  const loadingExtraClasses = ['loading-big']
   const navigate = useNavigate()
 
   const [selectedMock, setSelectedMock] = useState('transfer')
@@ -121,18 +53,34 @@ export const SignTransactionPage = () => {
     (process.env.NODE_ENV === 'development' ? MOCKS[selectedMock] : null)
 
   const { networkType } = useContext(SettingsContext)
-  const { txPreviewInfo, fetchAllData, fetchDelegations, currentHeight } =
-    useContext(MintlayerContext)
+  const {
+    fetchAllData,
+    fetchDelegations,
+    currentHeight,
+    tokenBalances,
+    tokenMap,
+    allNetworkTokensData,
+  } = useContext(MintlayerContext)
 
   const blockHeight = currentHeight ? BigInt(currentHeight) : 0n
   const currentMlAddresses = addresses.mlAddresses
+  const ownAddresses = {
+    receiving: currentMlAddresses.mlReceivingAddresses,
+    change: currentMlAddresses.mlChangeAddresses,
+  }
+  const tokenDecimalsById =
+    TransactionAmounts.buildTokenDecimalsIndex(allNetworkTokensData)
+  const sentOf = (transaction) =>
+    Send.sentOf(transaction, ownAddresses, tokenDecimalsById)
+  const builtFee = TransactionAmounts.verifyDeclaredFee(
+    state?.request?.data?.txData?.JSONRepresentation?.fee,
+  )
+  const walletFee = builtFee && !builtFee.error ? builtFee.amount : undefined
 
   const network =
     networkType === AppInfo.NETWORK_TYPES.MAINNET
       ? Network.Mainnet
       : Network.Testnet
-  const networkName =
-    networkType === AppInfo.NETWORK_TYPES.MAINNET ? 'mainnet' : 'testnet'
 
   const handleApprove = async () => {
     setIsModalOpen(true) // Open the modal
@@ -143,7 +91,7 @@ export const SignTransactionPage = () => {
     fetchDelegations()
   }
 
-  const handleModalSubmit = async ({ usePasskey = false } = {}) => {
+  const handleModalSubmit = async ({ usePasskey }) => {
     setSendingTransaction(true)
     try {
       const transactionJSONrepresentation =
@@ -167,10 +115,8 @@ export const SignTransactionPage = () => {
       } catch {
         // a passkey cancellation falls back to the password form
         if (usePasskey) {
-          setPasswordEntry(true)
-          setTxErrorMessage(
-            'Passkey unlock failed — use your password instead.',
-          )
+          toPassword()
+          setTxErrorMessage(PASSKEY_FAILED)
         } else {
           setTxErrorMessage('Incorrect password')
         }
@@ -260,21 +206,19 @@ export const SignTransactionPage = () => {
         },
       )
 
-      const result = await Mintlayer.broadcastTransaction(
-        transactionHex,
-        networkName,
+      const result = JSON.parse(
+        await Mintlayer.broadcastTransaction(transactionHex),
       )
-      setTransactionId(JSON.parse(result))
+      Pending.notePending({
+        accountId: accountID,
+        network: networkType,
+        txid: result.tx_id,
+        transaction: transactionJSONrepresentation,
+        ownAddresses,
+        tokenDecimalsById,
+      })
+      setTransactionId(result)
       handleUpodateInfo()
-
-      if (txPreviewInfo) {
-        recordUnconfirmedTransaction({
-          txPreviewInfo,
-          broadcastResult: JSON.parse(result),
-          transactionJSONrepresentation,
-          networkName,
-        })
-      }
     } catch (error) {
       SignTxHelpers.handleTxError(error, setTxErrorMessage, setPassword)
     } finally {
@@ -286,6 +230,7 @@ export const SignTransactionPage = () => {
     setPassword('')
     setSendingTransaction(false)
     setTxErrorMessage('')
+    toPasskey()
     setIsModalOpen(false)
   }
 
@@ -297,16 +242,33 @@ export const SignTransactionPage = () => {
     setSelectedMock(name)
   }
 
-  const passwordChangeHandler = (value) => {
-    setPassword(value)
+  if (transactionId && !sendingTransaction) {
+    const sent = sentOf(state?.request?.data?.txData?.JSONRepresentation)
+    const symbol = Transactions.resolveTxSymbol(
+      { token_id: sent?.tokenId },
+      tokenBalances,
+      tokenMap,
+    )
+    return (
+      <PageWrapper className={styles.pageWrapper}>
+        <SentScreen
+          txid={transactionId.tx_id}
+          amount={sent?.amount}
+          symbol={symbol}
+          address={sent?.address}
+          onBack={() => navigate('/dashboard')}
+          onView={() =>
+            navigate(`/transaction/Mintlayer/${transactionId.tx_id}`)
+          }
+        />
+      </PageWrapper>
+    )
   }
 
   return (
-    <PageWrapper>
+    <PageWrapper className={styles.pageWrapper}>
       <div className={styles.signTransaction}>
-        <div className={styles.header}>
-          <h1 className={styles.signTxTitle}>Sign transaction</h1>
-        </div>
+        <h1 className={styles.signTxTitle}>Review</h1>
 
         <div className={styles.signTxContent}>
           {!external_state && process.env.NODE_ENV === 'development' && (
@@ -318,6 +280,7 @@ export const SignTransactionPage = () => {
                     onClick={() => selectMock(key)}
                     title={key}
                     className={selectedMock === key ? 'active' : ''}
+                    aria-pressed={selectedMock === key}
                   >
                     {key}
                   </div>
@@ -330,14 +293,12 @@ export const SignTransactionPage = () => {
             <SignTransaction.TransactionSummary
               jsonRepresentation={state.request.data.txData.JSONRepresentation}
               intent={state.request.data.txData.intent}
-              ownAddresses={{
-                receiving: currentMlAddresses.mlReceivingAddresses,
-                change: currentMlAddresses.mlChangeAddresses,
-              }}
+              ownAddresses={ownAddresses}
               technicalDetails={
                 <SignTransaction.InternalTransactionPreview data={state} />
               }
               rawJsonNode={<SignTransaction.JsonPreview data={state} />}
+              walletFee={walletFee}
             />
           )}
 
@@ -348,102 +309,71 @@ export const SignTransactionPage = () => {
 
         <div className={styles.footer}>
           <Button
-            onClickHandle={handleReject}
-            extraStyleClasses={extraButtonStyles}
-            alternate
-          >
-            Decline
-          </Button>
-          <Button
             onClickHandle={handleApprove}
             extraStyleClasses={extraButtonStyles}
-            disabled={!state?.request?.data?.txData?.JSONRepresentation}
+            disabled={
+              !state?.request?.data?.txData?.JSONRepresentation || !blockHeight
+            }
+            dataTestId="review-confirm"
           >
-            Approve and return to page
+            {blockHeight ? 'Confirm & send' : 'Waiting for the network…'}
           </Button>
+          <TextLink
+            label="Decline"
+            onClick={handleReject}
+            dataTestId="review-decline"
+          />
         </div>
-
-        {isModalOpen && (
-          <PopUp setOpen={setIsModalOpen}>
-            {sendingTransaction && (
-              <VerticalGroup bigGap>
-                <h2 className="loading-text">
-                  Your transaction broadcasting to network.
-                </h2>
-                <CenteredLayout>
-                  <Loading extraStyleClasses={loadingExtraClasses} />
-                </CenteredLayout>
-              </VerticalGroup>
-            )}
-
-            {!sendingTransaction && transactionId && (
-              <TxResult transactionTxid={transactionId} />
-            )}
-
-            {!sendingTransaction && !transactionId && (
-              <div className={styles.modalContent}>
-                {hasPasskey && !usePasswordEntry ? (
-                  <div className={styles.modalContent}>
-                    <p className={styles.passkeyHint}>
-                      Confirm with this device (biometrics or screen lock).
-                    </p>
-                    <div className={styles.modalButtons}>
-                      <Button
-                        onClickHandle={handleDecline}
-                        extraStyleClasses={extraButtonStyles}
-                        alternate
-                      >
-                        Decline
-                      </Button>
-                      <Button
-                        onClickHandle={() =>
-                          handleModalSubmit({ usePasskey: true })
-                        }
-                        extraStyleClasses={extraButtonStyles}
-                      >
-                        Confirm
-                      </Button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className={styles.modalContent}>
-                    <div className={styles.modalTitle}>
-                      <TextField
-                        label="Re-enter your Password"
-                        password
-                        value={password}
-                        onChangeHandle={passwordChangeHandler}
-                        placeHolder="Enter your password"
-                        autoFocus
-                      />
-                      {txErrorMessage ? (
-                        <Error error={txErrorMessage} />
-                      ) : (
-                        <></>
-                      )}
-                    </div>
-                    <div className={styles.modalButtons}>
-                      <Button
-                        onClickHandle={handleDecline}
-                        extraStyleClasses={extraButtonStyles}
-                        alternate
-                      >
-                        Decline
-                      </Button>
-                      <Button
-                        onClickHandle={handleModalSubmit}
-                        extraStyleClasses={extraButtonStyles}
-                      >
-                        Submit
-                      </Button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-          </PopUp>
-        )}
       </div>
+
+      <BeSheet
+        open={isModalOpen}
+        onClose={sendingTransaction ? keepOpen : handleDecline}
+        title={confirmTitle(passkeyMode)}
+      >
+        <div
+          className={styles.sheet}
+          data-testid="ml-password-sheet"
+        >
+          <ConfirmCredential
+            passkey={passkeyMode}
+            password={password}
+            onPasswordChange={setPassword}
+            onUsePassword={() => {
+              setTxErrorMessage('')
+              toPassword()
+            }}
+            invalid={Boolean(txErrorMessage)}
+          />
+          <p
+            className={styles.error}
+            role={txErrorMessage ? 'alert' : undefined}
+            data-testid="review-error"
+          >
+            {txErrorMessage}
+          </p>
+          <div className={styles.modalButtons}>
+            <Button
+              onClickHandle={handleDecline}
+              extraStyleClasses={extraButtonStyles}
+              disabled={sendingTransaction}
+              alternate
+            >
+              Cancel
+            </Button>
+            <Button
+              onClickHandle={() =>
+                handleModalSubmit({ usePasskey: passkeyMode })
+              }
+              extraStyleClasses={extraButtonStyles}
+              disabled={sendingTransaction}
+              dataTestId="review-send"
+            >
+              {sendingTransaction ? 'Sending…' : 'Send'}
+            </Button>
+          </div>
+        </div>
+      </BeSheet>
     </PageWrapper>
   )
 }

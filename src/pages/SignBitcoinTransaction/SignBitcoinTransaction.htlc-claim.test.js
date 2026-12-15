@@ -128,7 +128,6 @@ jest.mock('@Contexts', () => {
       },
     }),
     MintlayerContext: makeCtx({}),
-    TransactionContext: makeCtx({}),
     ExchangeRatesContext: makeCtx({}),
   }
 })

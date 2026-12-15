@@ -1,0 +1,119 @@
+.box {
+  padding: 12px 12px 12px 15px;
+  border: 1.5px solid var(--mo-border);
+  border-radius: 20px;
+  background: var(--mo-surface);
+  transition: border-color 150ms ease;
+}
+
+.pay:focus-within {
+  border-color: var(--mo-accent);
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 26px;
+  font: var(--mo-text-row-caption);
+  color: var(--mo-ink-500);
+}
+
+.aside {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.max {
+  flex-shrink: 0;
+  height: 26px;
+  padding: 0 10px;
+  border: 1.5px solid var(--mo-secondary-border);
+  border-radius: var(--mo-radius-pill);
+  background: var(--mo-secondary-bg);
+  font: 500 10px / normal var(--mo-font-mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--mo-secondary-fg);
+  cursor: pointer;
+}
+
+.max:disabled {
+  opacity: var(--mo-opacity-disabled-action);
+  cursor: default;
+}
+
+.mid {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.amount {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  font: 800 30px / 44px var(--mo-font-display);
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  color: var(--mo-ink-900);
+}
+
+.amount::placeholder {
+  color: var(--mo-ink-400);
+}
+
+.output {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.smallish {
+  font-size: 25px;
+}
+
+.smaller {
+  font-size: 21px;
+}
+
+.zero {
+  color: var(--mo-ink-400);
+}
+
+.chip {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 7px;
+  max-width: 52%;
+  height: 44px;
+  padding: 0 10px 0 6px;
+  border: 1.5px solid var(--mo-border);
+  border-radius: var(--mo-radius-pill);
+  background: var(--mo-ink-50);
+  font: 700 14.5px / normal var(--mo-font-display);
+  color: var(--mo-ink-900);
+  cursor: pointer;
+  transition: border-color 150ms ease;
+}
+
+.chip:hover {
+  border-color: var(--mo-accent);
+}
+
+.chipName {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

@@ -2,7 +2,6 @@ import { EnvVars } from '@Constants'
 import { isAbortError } from 'src/utils/Helpers/AbortError/AbortError'
 import { LocalStorageService } from '@Storage'
 import { AppInfo } from '@Constants'
-import { requestServices, unavailableTestnetRead } from './ServicesApi'
 
 const MINTLAYER_ENDPOINTS = {
   GET_ADDRESS_DATA: '/address/:address',
@@ -17,7 +16,7 @@ const MINTLAYER_ENDPOINTS = {
   GET_BLOCK_HASH: '/chain/:address',
   GET_BLOCK_DATA: '/block/:address',
   GET_POOL_DATA: '/pool/:address',
-  GET_NFT: '/nft/:tokenId',
+  GET_POOL_BLOCK_STATS: '/pool/:address/block-stats',
   GET_ORDER_DATA: '/order/:hash',
   GET_TOKEN: '/token/:tokenId',
   GET_ORDERS_PAIR: '/order/pair/:pair',
@@ -38,47 +37,13 @@ const getMintlayerServers = (networkType) =>
     ? EnvVars.TESTNET_MINTLAYER_SERVERS
     : EnvVars.MAINNET_MINTLAYER_SERVERS
 
-const getNetwork = (forced) => {
-  const network =
-    forced ??
-    LocalStorageService.getItem('networkType') ??
-    AppInfo.NETWORK_TYPES.MAINNET
-  if (network !== 'mainnet' && network !== 'testnet')
-    throw new Error('Unknown Mintlayer network')
-  return network
-}
-
-const getServicesAppKey = (network) =>
-  network === 'testnet'
-    ? EnvVars.TESTNET_MINTLAYER_SERVICES_APP_KEY
-    : EnvVars.MAINNET_MINTLAYER_SERVICES_APP_KEY
-
-const servicesError = (status, body) => {
-  switch (body?.error?.code) {
-    case 'broadcast_disabled':
-      return new Error(
-        'Mintlayer transaction submission is disabled on this network',
-      )
-    case 'invalid_api_key':
-      return new Error('Mintlayer Services API did not accept the app key')
-    case 'rate_limited':
-      return new Error(
-        'Mintlayer Services API rate limit exceeded; try again later',
-      )
-    default:
-      return new Error(`Mintlayer Services API request failed (HTTP ${status})`)
-  }
-}
-
 const requestMintlayer = async (
   url,
   body = null,
   request = fetch,
-  { headers = {}, services = false } = {},
+  headers = {},
 ) => {
   const method = body ? 'POST' : 'GET'
-  const preventRedirect =
-    services || (method === 'POST' && url.endsWith('/transaction'))
   const controller = new AbortController()
   abortControllers.add(controller)
 
@@ -87,8 +52,6 @@ const requestMintlayer = async (
       method,
       body,
       headers,
-      ...(preventRedirect ? { redirect: 'error', credentials: 'omit' } : {}),
-      ...(services ? { cache: 'no-store' } : {}),
       // Wire the signal: without it cancelAllRequests() aborts nothing and
       // stale responses land after a network switch. The timeout releases
       // hung connections so tryServers can advance to the next server.
@@ -107,7 +70,6 @@ const requestMintlayer = async (
       } catch {
         errorBody = null
       }
-      if (services) throw servicesError(result.status, errorBody)
       const message =
         typeof errorBody?.error === 'string' ? errorBody.error : ''
 
@@ -155,12 +117,16 @@ const requestMintlayer = async (
   }
 }
 
-export const batchRequestMintlayer = async ({ ids, type, network }) => {
+export const batchRequestMintlayer = async ({ ids, type }) => {
   if (!ids || !ids.length) {
-    return []
+    return [] // if no ids provided, return empty array
   }
-  // Capture the chain once for both the URL and the legacy batch selector.
-  const networkType = getNetwork(network)
+
+  // Same normalization as tryServers: a missing/unparsable networkType must
+  // resolve identically for the URL path AND the batch body's network
+  // selector, otherwise the request is split across two networks.
+  const networkType =
+    LocalStorageService.getItem('networkType') || AppInfo.NETWORK_TYPES.MAINNET
 
   const response = await tryServers(
     MINTLAYER_ENDPOINTS.POST_BATCH,
@@ -169,7 +135,7 @@ export const batchRequestMintlayer = async ({ ids, type, network }) => {
       type,
       network: networkType === AppInfo.NETWORK_TYPES.MAINNET ? 0 : 1,
     }),
-    networkType,
+    null,
     { 'Content-Type': 'application/json' },
   )
 
@@ -184,35 +150,21 @@ const tryServers = async (
   forceNetwork,
   headers = {},
 ) => {
-  const networkType = getNetwork(forceNetwork)
-  const key = getServicesAppKey(networkType)
-  // Mainnet submits never enter the v1 transport: its public relay is disabled.
-  const mainnetSubmit = networkType === 'mainnet' && endpoint === '/transaction'
-  if (key && !mainnetSubmit) {
-    const response = await requestServices({
-      network: networkType,
-      key,
-      endpoint,
-      body,
-      request: (url, payload, headers) =>
-        requestMintlayer(url, payload, fetch, { headers, services: true }),
-    })
-    if (response !== null) return response
-  }
-  const servers = getMintlayerServers(networkType)
-  if (!servers?.length)
-    throw new Error('No Mintlayer API configured for this network')
-  // A timeout/rejection does not tell us if an earlier server already relayed a
-  // signed transaction. Submit only to the preselected endpoint, once.
-  const combinedMintlayerServers =
-    endpoint === '/transaction' ? servers.slice(0, 1) : servers
+  // Explicit mainnet default (matches NetworkTypeEntity.get()): a missing or
+  // unparsable stored value must not silently differ between call sites.
+  const networkType =
+    forceNetwork ||
+    LocalStorageService.getItem('networkType') ||
+    AppInfo.NETWORK_TYPES.MAINNET
+  const combinedMintlayerServers = getMintlayerServers(networkType)
+
   for (let i = 0; i < combinedMintlayerServers.length; i++) {
     try {
       const response = await requestMintlayer(
         combinedMintlayerServers[i] + endpoint,
         body,
         fetch,
-        { headers },
+        headers,
       )
       return response
     } catch (error) {
@@ -241,71 +193,10 @@ const getAddressData = (address, network) => {
   return data
 }
 
-// Failures are rethrown: an offline wallet must surface fetchError in the
-// provider instead of rendering a 0.00 balance that reads as "funds gone".
-const getAddressBalance = async (address) => {
-  const response = await getAddressData(address)
-  const data = JSON.parse(response)
-  const balance = {
-    balanceInAtoms:
-      data && data.coin_balance && data.coin_balance.atoms
-        ? data.coin_balance.atoms
-        : 0,
-  }
-  const balanceLocked = {
-    balanceInAtoms:
-      data && data.locked_coin_balance && data.locked_coin_balance.atoms
-        ? data.locked_coin_balance.atoms
-        : 0,
-  }
-  return { balance, balanceLocked }
-}
-
-// Sums atom strings with BigInt math: values above 2^53 keep their
-// precision and non-numeric atom strings cannot poison the total.
-const sumAtomStrings = (values) =>
-  values.reduce((total, value) => {
-    const atoms = String(value ?? '').trim()
-    return /^-?\d+$/.test(atoms) ? total + BigInt(atoms) : total
-  }, 0n)
-
-export const getWalletBalance = async (addresses) => {
-  const balancePromises = addresses.map((address) => getAddressBalance(address))
-  const balances = await Promise.all(balancePromises)
-  const totalBalance = {
-    balanceInAtoms: Number(
-      sumAtomStrings(balances.map((entry) => entry.balance.balanceInAtoms)),
-    ),
-  }
-  const lockedBalance = {
-    balanceInAtoms: Number(
-      sumAtomStrings(
-        balances.map((entry) => entry.balanceLocked.balanceInAtoms),
-      ),
-    ),
-  }
-  return { totalBalance, lockedBalance }
-}
-
 const getAddressTransactionIds = async (address) => {
   const response = await getAddressData(address)
   const data = JSON.parse(response)
   return data.transaction_history
-}
-
-const getWalletTransactionIds = async (addresses) => {
-  const receivingTransactionsPromises = addresses.map((address) =>
-    getAddressTransactionIds(address),
-  )
-  const receivingTransactions = await Promise.all(receivingTransactionsPromises)
-  return receivingTransactions.flat()
-}
-
-const getWalletTransactions = async (addresses) => {
-  const txids = await getWalletTransactionIds(addresses)
-  const transactionsPromises = txids.map((txid) => getTransactionData(txid))
-  const transactionsData = await Promise.all(transactionsPromises)
-  return transactionsData
 }
 
 const getTransactionData = async (txid) => {
@@ -346,21 +237,6 @@ const getAddressUtxo = (address) =>
 
 const getWalletUtxos = (addresses) => {
   const utxosPromises = addresses.map((address) => getAddressUtxo(address))
-  return Promise.all(utxosPromises)
-}
-
-const getAddressSpendableUtxo = (address) =>
-  tryServers(
-    MINTLAYER_ENDPOINTS.GET_ADDRESS_SPENDABLE_UTXO.replace(
-      ':address',
-      encodeURIComponent(address),
-    ),
-  )
-
-const getWalletSpendableUtxos = (addresses) => {
-  const utxosPromises = addresses.map((address) =>
-    getAddressSpendableUtxo(address),
-  )
   return Promise.all(utxosPromises)
 }
 
@@ -869,14 +745,6 @@ const resolveNftImage = async (ipfsUri, networkType) => {
   return blobUrl
 }
 
-const getAddressDelegations = (address) =>
-  tryServers(
-    MINTLAYER_ENDPOINTS.GET_ADDRESS_DELEGATIONS.replace(
-      ':address',
-      encodeURIComponent(address),
-    ),
-  )
-
 const getDelegation = (delegation) =>
   tryServers(
     MINTLAYER_ENDPOINTS.GET_DELEGATION.replace(
@@ -885,67 +753,11 @@ const getDelegation = (delegation) =>
     ),
   )
 
-const getPool = (pool) =>
-  tryServers(
-    MINTLAYER_ENDPOINTS.GET_POOL_DATA.replace(
-      ':address',
-      encodeURIComponent(pool),
-    ),
-  )
-
-const getBlockDataByHeight = (height) => {
-  return tryServers(
-    MINTLAYER_ENDPOINTS.GET_BLOCK_HASH.replace(
-      ':address',
-      encodeURIComponent(height),
-    ),
-  )
-    .then(JSON.parse)
-    .then((response) => {
-      return tryServers(
-        MINTLAYER_ENDPOINTS.GET_BLOCK_DATA.replace(
-          ':address',
-          encodeURIComponent(response),
-        ),
-      )
-    })
-}
-
-const getBlockDataByHash = (hash) => {
-  return tryServers(
-    MINTLAYER_ENDPOINTS.GET_BLOCK_DATA.replace(
-      ':address',
-      encodeURIComponent(hash),
-    ),
-  )
-}
-
-const getWalletDelegations = (addresses) => {
-  const delegationsPromises = addresses.map((address) =>
-    getAddressDelegations(address),
-  )
-  return Promise.all(delegationsPromises).then((results) =>
-    results.flatMap(JSON.parse),
-  )
-}
 const getDelegationDetails = (delegations) => {
   const delegationsPromises = delegations.map((delegation) =>
     getDelegation(delegation),
   )
   return Promise.all(delegationsPromises).then((results) =>
-    results.flatMap(JSON.parse),
-  )
-}
-const getBlocksData = (heights) => {
-  const heightsPromises = heights.map((height) => getBlockDataByHeight(height))
-  return Promise.all(heightsPromises).then((results) =>
-    results.flatMap(JSON.parse),
-  )
-}
-
-const getPoolsData = (pools) => {
-  const poolsPromises = pools.map((pool) => getPool(pool))
-  return Promise.all(poolsPromises).then((results) =>
     results.flatMap(JSON.parse),
   )
 }
@@ -966,57 +778,8 @@ const getOrderById = (orderHash) =>
     ),
   )
 
-const broadcastTransaction = (transaction, network) => {
-  if (network !== 'mainnet' && network !== 'testnet')
-    throw new Error('Expected the signed Mintlayer transaction network')
-  if (
-    typeof transaction !== 'string' ||
-    !/^(?:[0-9a-fA-F]{2})+$/.test(transaction)
-  ) {
-    throw new Error('Expected signed Mintlayer transaction hex')
-  }
-  return tryServers(MINTLAYER_ENDPOINTS.POST_TRANSACTION, transaction, network)
-}
-
-// SDK 1.0.38's built-in provider hardcodes Core v2 paths, including its
-// startup chain tip. Route it through the same network-scoped adapter as the UI.
-export const createMintlayerSdkProvider = (network) => {
-  const fixedNetwork = getNetwork(network)
-  const get = async (endpoint) =>
-    JSON.parse(await tryServers(endpoint, null, fixedNetwork))
-  const encode = encodeURIComponent
-  return {
-    getChainTip: () => get('/chain/tip'),
-    getAddress: (id) => get(`/address/${encode(id)}`),
-    getAddressDelegations: (id) => get(`/address/${encode(id)}/delegations`),
-    getAddressTokenAuthority: (id) =>
-      get(`/address/${encode(id)}/token-authority`),
-    getToken: (id) => get(`/token/${encode(id)}`),
-    getNft: (id) => get(`/nft/${encode(id)}`),
-    getOrder: (id) => get(`/order/${encode(id)}`),
-    getOrders: () => get('/order'),
-    getPoolDelegations: (id) => get(`/pool/${encode(id)}/delegations`),
-    getDelegation: (id) => get(`/delegation/${encode(id)}`),
-    getTransaction: (id) => get(`/transaction/${encode(id)}`),
-    broadcastTransaction: async (tx) =>
-      JSON.parse(
-        await broadcastTransaction(
-          typeof tx === 'string' ? tx : tx.hex,
-          fixedNetwork,
-        ),
-      ),
-    getAccountUtxos: (ids, networkNumber) => {
-      if (networkNumber !== (fixedNetwork === 'testnet' ? 1 : 0)) {
-        throw new Error('Mismatched Mintlayer SDK network')
-      }
-      return batchRequestMintlayer({
-        ids,
-        type: MINTLAYER_ENDPOINTS.GET_ADDRESS_SPENDABLE_UTXO,
-        network: fixedNetwork,
-      })
-    },
-  }
-}
+const broadcastTransaction = (transaction) =>
+  tryServers(MINTLAYER_ENDPOINTS.POST_TRANSACTION, transaction)
 
 const cancelAllRequests = () => {
   abortControllers.forEach((controller) => controller.abort())
@@ -1024,17 +787,13 @@ const cancelAllRequests = () => {
 }
 
 const getAllTokensData = async (networkType) => {
-  const selectedNetwork = getNetwork(networkType)
-  if (selectedNetwork === 'testnet' && getServicesAppKey(selectedNetwork)) {
-    throw unavailableTestnetRead()
-  }
   try {
-    const network = selectedNetwork === AppInfo.NETWORK_TYPES.MAINNET ? 0 : 1
+    const network = networkType === AppInfo.NETWORK_TYPES.MAINNET ? 0 : 1
     // The dex_tokens route lives at the proxy ROOT with a `network` query
     // selector (network=0 mainnet / 1 testnet) — it is NOT served under
     // /mintlayer/<network>/ (404), so derive the origin from the configured
     // server instead of reusing its network-prefixed path.
-    const server = getMintlayerServers(selectedNetwork)[0]
+    const server = getMintlayerServers(networkType)[0]
     const root = new URL(server).origin
     const response = await fetch(
       `${root}${MINTLAYER_ENDPOINTS.GET_BATCH_DEX_TOKENS}?network=${network}`,
@@ -1051,15 +810,26 @@ const getAllTokensData = async (networkType) => {
   }
 }
 
-const getOrdersListByPair = async (pair) => {
+const ORDERS_PAGE_SIZE = 100
+const ORDERS_MAX_PAGES = 10
+
+const getOrdersListByPair = async (pair, signal) => {
   try {
-    const response = await tryServers(
-      MINTLAYER_ENDPOINTS.GET_ORDERS_PAIR.replace(
-        ':pair',
-        encodeURIComponent(pair),
-      ),
+    const endpoint = MINTLAYER_ENDPOINTS.GET_ORDERS_PAIR.replace(
+      ':pair',
+      encodeURIComponent(pair),
     )
-    return JSON.parse(response)
+    const orders = new Map()
+    for (let page = 0; page < ORDERS_MAX_PAGES && !signal?.aborted; page++) {
+      const batch = JSON.parse(
+        await tryServers(
+          `${endpoint}?items=${ORDERS_PAGE_SIZE}&offset=${page * ORDERS_PAGE_SIZE}`,
+        ),
+      )
+      batch.forEach((order) => orders.set(order.order_id, order))
+      if (batch.length < ORDERS_PAGE_SIZE) break
+    }
+    return [...orders.values()]
   } catch (error) {
     console.error(`Failed to fetch orders for pair ${pair}:`, error)
     throw error
@@ -1068,30 +838,20 @@ const getOrdersListByPair = async (pair) => {
 
 export {
   getAddressData,
-  getAddressBalance,
   getAddressTransactionIds,
-  getWalletTransactionIds,
-  getWalletTransactions,
   getTransactionData,
   getAddressTransactions,
   requestMintlayer,
   getAddressUtxo,
   getWalletUtxos,
-  getAddressSpendableUtxo,
-  getWalletSpendableUtxos,
-  getAddressDelegations,
-  getWalletDelegations,
   getDelegationDetails,
   getChainTip,
   broadcastTransaction,
   getFeesEstimates,
-  getBlocksData,
-  getBlockDataByHash,
   getTokenById,
   getTokensData,
   resolveTokenIcon,
   resolveNftImage,
-  getPoolsData,
   getNftsData,
   getOrderById,
   MINTLAYER_ENDPOINTS,

@@ -1,0 +1,20 @@
+.fee {
+  margin-top: 4px;
+  font: var(--mo-text-row-caption);
+  color: var(--mo-ink-500);
+}
+
+.notice {
+  min-height: 18px;
+  margin-top: 8px;
+  font: var(--mo-text-field-error);
+  color: var(--mo-danger);
+}
+
+.centered {
+  text-align: center;
+}
+
+.fee.centered {
+  margin-top: 14px;
+}

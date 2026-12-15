@@ -1,0 +1,26 @@
+.note {
+  display: flex;
+  flex-shrink: 0;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 12px 14px;
+  border: 1px solid var(--mo-pill-border);
+  border-radius: 14px;
+  background: var(--mo-accent-faint);
+}
+
+.icon {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.text {
+  flex: 1;
+  font: var(--mo-text-note);
+  color: var(--mo-ink-600);
+}
+
+.warning {
+  border-color: rgba(229, 140, 60, 0.3);
+  background: rgba(229, 140, 60, 0.08);
+}

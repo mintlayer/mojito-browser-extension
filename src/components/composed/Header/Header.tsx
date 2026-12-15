@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from 'react'
+import { useContext } from 'react'
 import { useNavigate, useLocation } from 'react-router'
 
 import { ReactComponent as BackImg } from '@Assets/images/icon-arrow-left.svg'
@@ -8,11 +8,15 @@ import { ReactComponent as SettingsImg } from '@Assets/images/icon-settings.svg'
 import { Button, Logo } from '@BasicComponents'
 import { UpdateButton, SliderMenu, Navigation } from '@ComposedComponents'
 import { AccountContext } from '@Contexts'
+import { useRouteUnlocked } from '@Hooks'
+
+import { isTabRoot } from '../TabBar/TabBar'
 
 import styles from './Header.module.css'
 
+const WIDE_BARE_PAGES = ['/receive']
+
 const Header = () => {
-  const [unlocked, setUnlocked] = useState(false)
   const navigate = useNavigate()
   const location = useLocation()
   const {
@@ -22,6 +26,7 @@ const Header = () => {
     setSliderMenuOpen,
     customBackAction,
   } = useContext(AccountContext)
+  const unlocked = useRouteUnlocked(location.pathname, isAccountUnlocked)
 
   // `unlocked` is a route-change snapshot: an in-page auto-lock clears the
   // session (addresses) BETWEEN route changes, so the chrome must react to
@@ -39,15 +44,19 @@ const Header = () => {
 
   const noBackButtonPages = ['/dashboard', '/']
   const noBackButton = noBackButtonPages.includes(location.pathname)
-  const isCreateRestorePage = location.pathname === '/create-restore'
+  const isWordmarkPage = [
+    '/create-restore',
+    '/set-account-password',
+    '/set-account',
+    '/restore-account',
+  ].includes(location.pathname)
   // Onboarding welcome screen is self-contained in the new design: no chrome.
   const isBarePage = location.pathname === '/'
-
-  useEffect(() => {
-    const accountUnlocked = isAccountUnlocked()
-    setUnlocked(accountUnlocked)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [location.pathname])
+  const isBareInWideView =
+    sessionActive &&
+    !customBackAction &&
+    (isTabRoot(location.pathname) ||
+      WIDE_BARE_PAGES.includes(location.pathname))
 
   const goBack = () => {
     if (isWalletPage) {
@@ -77,7 +86,7 @@ const Header = () => {
 
   return (
     <header
-      className={styles.header}
+      className={`${styles.header} ${isBareInWideView ? styles.wideBare : ''}`}
       data-testid="header-container"
     >
       <div className={noBackButton ? styles.invisible : ''}>
@@ -98,7 +107,7 @@ const Header = () => {
           <MenuImg />
         </Button>
       </div>
-      {!isCreateRestorePage && (
+      {!isWordmarkPage && (
         <div className={styles.logoWrapper}>
           <Logo />
           {sessionActive && <UpdateButton />}

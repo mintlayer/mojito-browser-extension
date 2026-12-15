@@ -1,214 +1,159 @@
-import React, { useState, useRef } from 'react'
+import { useRef, useState } from 'react'
 
-import { Error } from '@BasicComponents'
-import { CenteredLayout, VerticalGroup } from '@LayoutComponents'
-import { ReactComponent as IconUpload } from '@Assets/images/icon-upload.svg'
-import { ReactComponent as IconDocument } from '@Assets/images/icon-document.svg'
+import { Icon } from '@BasicComponents'
 import { AppInfo } from '@Constants'
+
+import { isValidBackup } from './validateBackup'
 
 import styles from './FileUpload.module.css'
 
-const requiredKeys = {
-  id: 'number',
-  iv: {
-    btcIv: 'string',
-    mlTestnetPrivKeyIv: 'string',
-    mlMainnetPrivKeyIv: 'string',
-  },
-  name: 'string',
-  salt: 'string',
-  tag: {
-    btcTag: 'string',
-    mlTestnetPrivKeyTag: 'string',
-    mlMainnetPrivKeyTag: 'string',
-  },
-  seed: {
-    btcEncryptedSeed: 'string',
-    encryptedMlMainnetPrivateKey: 'string',
-    encryptedMlTestnetPrivateKey: 'string',
-  },
-  // walletType is intentionally not required: records predating the field
-  // export without it and restore normalizes them to nativeSegwit. When
-  // present it must still be a string (checked in validateContent).
-  walletsToCreate: ['string'],
+const MAX_SIZE_KB = AppInfo.MAX_UPLOAD_FILE_SIZE / 1024
+
+const ERRORS = {
+  tooLarge: `The file size exceeds the maximum limit of ${MAX_SIZE_KB} KB.`,
+  invalidShape:
+    'The JSON file does not contain all required keys or has invalid values.',
+  invalidJson: 'Invalid JSON file.',
+  readFailed: 'Error reading the file. Please try again.',
+  aborted: 'File reading was aborted. Please try again.',
 }
 
-const validateKeys = (json, required) => {
-  return Object.keys(required).every((key) => {
-    if (!(key in json)) return false
-    const requiredType = required[key]
-    const valueType = typeof json[key]
-
-    if (Array.isArray(requiredType)) {
-      return (
-        Array.isArray(json[key]) &&
-        json[key].every((item) => typeof item === requiredType[0])
-      )
-    }
-
-    if (valueType === 'object' && !Array.isArray(json[key])) {
-      if (!json[key]) return false
-      return validateKeys(json[key], requiredType)
-    }
-
-    return valueType === requiredType
-  })
-}
-
-// Encrypted material is hex or base64; enforce only plausibility so legacy
-// backups with missing/extra fields are not rejected.
-const MIN_SECRET_LENGTH = 16
-const MAX_SECRET_LENGTH = 4096
-const SECRET_PATTERN = /^[0-9a-zA-Z+/=]+$/
-
-const isPlausibleSecret = (value) =>
-  typeof value === 'string' &&
-  value.length >= MIN_SECRET_LENGTH &&
-  value.length <= MAX_SECRET_LENGTH &&
-  SECRET_PATTERN.test(value)
-
-const SECRET_GROUPS = ['iv', 'tag', 'seed']
-
-const validateContent = (json) => {
-  if (json.walletType !== undefined && typeof json.walletType !== 'string')
-    return false
-  if (json.salt !== undefined && !isPlausibleSecret(json.salt)) return false
-  for (const groupName of SECRET_GROUPS) {
-    const group = json[groupName]
-    if (!group) continue
-    for (const value of Object.values(group)) {
-      if (!isPlausibleSecret(value)) return false
-    }
+const parseBackup = (text) => {
+  try {
+    return { json: JSON.parse(text) }
+  } catch {
+    return { error: ERRORS.invalidJson }
   }
-  return true
 }
 
 const FileUpload = ({
   fileContent,
   setFileContent,
+  fileName,
+  setFileName,
   errorMessage,
   setErrorMessage,
 }) => {
   const fileInputRef = useRef(null)
-  const [fileName, setFileName] = useState('')
   const [isDragOver, setIsDragOver] = useState(false)
+
+  const reject = (message) => {
+    setFileContent(null)
+    setErrorMessage(message)
+  }
 
   const processFile = (file) => {
     if (file.size > AppInfo.MAX_UPLOAD_FILE_SIZE) {
-      setErrorMessage('The file size exceeds the maximum limit of 2 KB.')
+      reject(ERRORS.tooLarge)
       return
     }
     setFileName(file.name)
     const reader = new FileReader()
-    reader.onload = (e) => {
-      try {
-        const content = e.target.result
-        const json = JSON.parse(content)
-        const isValid =
-          json &&
-          typeof json === 'object' &&
-          validateKeys(json, requiredKeys) &&
-          validateContent(json)
-
-        if (isValid) {
-          setFileContent(json)
-          setErrorMessage('')
-        } else {
-          setErrorMessage(
-            'The JSON file does not contain all required keys or has invalid values.',
-          )
-        }
-      } catch {
-        setErrorMessage('Invalid JSON file.')
+    reader.onload = (event) => {
+      const { json, error } = parseBackup(event.target.result)
+      if (error) {
+        reject(error)
+        return
       }
+      if (!isValidBackup(json)) {
+        reject(ERRORS.invalidShape)
+        return
+      }
+      setFileContent(json)
+      setErrorMessage('')
     }
-    reader.onerror = () => {
-      setErrorMessage('Error reading the file. Please try again.')
-    }
-    reader.onabort = () => {
-      setErrorMessage('File reading was aborted. Please try again.')
-    }
+    reader.onerror = () => reject(ERRORS.readFailed)
+    reader.onabort = () => reject(ERRORS.aborted)
     reader.readAsText(file)
   }
 
   const handleFileChange = (event) => {
     const file = event.target.files[0]
+    event.target.value = ''
     if (file) processFile(file)
   }
 
-  const handleDrop = (e) => {
-    e.preventDefault()
+  const handleDrop = (event) => {
+    event.preventDefault()
     setIsDragOver(false)
-    const file = e.dataTransfer.files[0]
+    const file = event.dataTransfer.files[0]
     if (file) processFile(file)
   }
 
-  const handleDragOver = (e) => {
-    e.preventDefault()
+  const handleDragOver = (event) => {
+    event.preventDefault()
     setIsDragOver(true)
   }
 
-  const handleDragLeave = () => {
-    setIsDragOver(false)
+  const openPicker = () => fileInputRef.current.click()
+
+  const handleKeyDown = (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return
+    event.preventDefault()
+    openPicker()
   }
 
-  const handleDropzoneClick = () => {
-    fileInputRef.current.click()
-  }
-
-  const dropzoneClasses = [styles.dropzone]
-  if (isDragOver) dropzoneClasses.push(styles.dropzoneActive)
-  if (fileContent) dropzoneClasses.push(styles.dropzoneUploaded)
+  const dropzoneClasses = [
+    styles.dropzone,
+    isDragOver && styles.active,
+    fileContent && styles.uploaded,
+    errorMessage && styles.failed,
+  ]
+    .filter(Boolean)
+    .join(' ')
 
   return (
-    <CenteredLayout>
-      <VerticalGroup>
-        <h2 className={styles.title}>Select backup file</h2>
-        <p className={styles.subtitle}>
-          Choose the JSON file exported from Mojito Wallet
-        </p>
-        <div
-          className={dropzoneClasses.join(' ')}
-          onClick={handleDropzoneClick}
-          onDrop={handleDrop}
-          onDragOver={handleDragOver}
-          onDragLeave={handleDragLeave}
-        >
-          {fileContent ? (
-            <>
-              <div className={styles.uploadedIconWrapper}>
-                <IconDocument className={styles.uploadedIcon} />
-              </div>
-              <p className={styles.uploadedFileName}>{fileName}</p>
-              <p className={styles.uploadedStatus}>Ready to import</p>
-              <p className={styles.uploadedChange}>
-                Click to choose a different file
-              </p>
-            </>
-          ) : (
-            <>
-              <div className={styles.iconWrapper}>
-                <IconUpload className={styles.uploadIcon} />
-              </div>
-              <p className={styles.dropzoneText}>
-                Drag & drop or click to upload
-              </p>
-              <p className={styles.dropzoneHint}>JSON backup file</p>
-            </>
-          )}
-        </div>
-        <input
-          type="file"
-          ref={fileInputRef}
-          className={styles.hidden}
-          accept=".json"
-          onChange={handleFileChange}
-          data-testid="file-input"
-        />
-        {errorMessage && <Error error={errorMessage} />}
-      </VerticalGroup>
-    </CenteredLayout>
+    <div className={styles.upload}>
+      <div
+        role="button"
+        tabIndex={0}
+        className={dropzoneClasses}
+        onClick={openPicker}
+        onKeyDown={handleKeyDown}
+        onDrop={handleDrop}
+        onDragOver={handleDragOver}
+        onDragLeave={() => setIsDragOver(false)}
+        data-testid="backup-dropzone"
+      >
+        <span className={styles.iconTile}>
+          <Icon
+            name={fileContent ? 'check' : 'share'}
+            size={22}
+            color="var(--mo-accent)"
+          />
+        </span>
+        {fileContent ? (
+          <>
+            <p className={styles.primary}>{fileName}</p>
+            <p className={styles.secondary}>
+              Ready to import · click to choose a different file
+            </p>
+          </>
+        ) : (
+          <>
+            <p className={styles.primary}>Drag & drop or click to upload</p>
+            <p className={styles.secondary}>JSON backup file</p>
+          </>
+        )}
+      </div>
+      <input
+        type="file"
+        ref={fileInputRef}
+        className={styles.hidden}
+        accept=".json,application/json"
+        onChange={handleFileChange}
+        data-testid="file-input"
+      />
+      <p
+        className={styles.error}
+        role="alert"
+        data-testid="backup-error"
+      >
+        {errorMessage}
+      </p>
+    </div>
   )
 }
 
+export { ERRORS }
 export default FileUpload

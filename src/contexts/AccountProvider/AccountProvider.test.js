@@ -1,12 +1,10 @@
 /**
- * Tests for the AccountProvider lock/logout leg of the dApp-grant revocation
- * contract: every lock path (manual logout, 30-minute auto-lock expiry on a
- * reopened page, and the in-page inactivity interval for an OPEN page) must
- * clear the unlockedAccount registry AND tell the background (which cannot
- * read this localStorage), while live sessions must stay silent. The idle
- * clock is additionally mirrored to chrome.storage.local ('walletLockAt') so
- * the worker can sweep grants even when no wallet page is open to observe
- * the expiry.
+ * Tests for the AccountProvider lock lifecycle: every lock path (manual
+ * logout, 30-minute auto-lock expiry on a reopened page, and the in-page
+ * inactivity interval for an OPEN page) clears the unlockedAccount registry
+ * and revokes no dApp grant, while an unlock or a resumed session publishes
+ * the wallet it opens to the background (which cannot read this
+ * localStorage).
  *
  * jest.isolateModules gives each test a fresh provider module. The render
  * harness (react, the test renderer, the provider) is required INSIDE the
@@ -18,17 +16,13 @@
  * manages the unmount and IS_REACT_ACT_ENVIRONMENT (what RTL's skipped
  * beforeAll would have set).
  */
-const mockNotifyWalletLocked = jest.fn()
-const mockStampWalletLock = jest.fn()
-const mockStampGrantsRevoked = jest.fn()
+const mockStampWalletAccount = jest.fn()
 const mockGetItem = jest.fn()
 const mockSetItem = jest.fn()
 const mockRemoveItem = jest.fn()
 
 jest.mock('@Browser', () => ({
-  notifyWalletLocked: (...args) => mockNotifyWalletLocked(...args),
-  stampWalletLock: (...args) => mockStampWalletLock(...args),
-  stampGrantsRevoked: (...args) => mockStampGrantsRevoked(...args),
+  stampWalletAccount: (...args) => mockStampWalletAccount(...args),
 }))
 
 jest.mock('@Storage', () => ({
@@ -109,14 +103,13 @@ const unlockedAccount = (logoutDate) => ({
   ...(logoutDate == null ? {} : { logoutDate }),
 })
 
-describe('AccountProvider lock/logout notifications', () => {
+describe('AccountProvider lock and unlock', () => {
   beforeEach(() => {
     jest.clearAllMocks()
   })
 
-  it('logout clears the registry and notifies the background', () => {
-    const { captureContextValue, act, loginTimeoutMinutes } =
-      loadAccountProvider()
+  it('logout clears the registry and revokes nothing', () => {
+    const { captureContextValue, act } = loadAccountProvider()
     const value = captureContextValue()
 
     act(() => {
@@ -124,31 +117,11 @@ describe('AccountProvider lock/logout notifications', () => {
     })
 
     expect(mockRemoveItem).toHaveBeenCalledWith('unlockedAccount')
-    expect(mockNotifyWalletLocked).toHaveBeenCalledTimes(1)
-    // logout also stamps the lock mirror, ALREADY-EXPIRED (fail-closed, the
-    // same pattern as the stampless-registry branch): a lost notify is
-    // swept at the worker's next boot immediately — never a fresh
-    // 30-minute mirror TTL for revoked-bound grants. The next unlock
-    // re-stamps the mirror fresh before any new grant can exist.
-    expect(mockStampWalletLock).toHaveBeenCalledWith(expect.any(Number), null)
-    const [stampedAt] = mockStampWalletLock.mock.calls[0]
-    expect(stampedAt).toBeLessThanOrEqual(
-      Date.now() - loginTimeoutMinutes * 60 * 1000,
-    )
-    // logout ALSO stamps the durable revocation epoch ('grantsRevokedAt'):
-    // the witness the next unlock's fresh mirror re-stamp cannot erase, so
-    // a lost notify still sweeps the pre-logout grants at the worker's
-    // next boot even after a re-unlock. Both durable witnesses land BEFORE
-    // the best-effort notify.
-    expect(mockStampGrantsRevoked).toHaveBeenCalledTimes(1)
-    expect(mockStampGrantsRevoked.mock.invocationCallOrder[0]).toBeLessThan(
-      mockNotifyWalletLocked.mock.invocationCallOrder[0],
-    )
+    expect(mockStampWalletAccount).not.toHaveBeenCalled()
   })
 
-  it('an expired registry locks: clears the registry, stamps the mirror, notifies', () => {
-    const logoutDate = Date.now() - 31 * 60 * 1000
-    mockGetItem.mockReturnValue(unlockedAccount(logoutDate))
+  it('an expired registry locks', () => {
+    mockGetItem.mockReturnValue(unlockedAccount(Date.now() - 31 * 60 * 1000))
     const { captureContextValue, act } = loadAccountProvider()
     const value = captureContextValue()
 
@@ -159,23 +132,11 @@ describe('AccountProvider lock/logout notifications', () => {
 
     expect(unlocked).toBe(false)
     expect(mockRemoveItem).toHaveBeenCalledWith('unlockedAccount')
-    // the stamp is the durable witness (survives a lost notify) and carries
-    // the ORIGINAL pagehide timestamp, not now
-    expect(mockStampWalletLock).toHaveBeenCalledWith(logoutDate, null)
-    // stamped BEFORE the notify: the mirror is durable before the best-effort
-    // message leaves the page (same ordering as logout)
-    expect(mockStampWalletLock.mock.invocationCallOrder[0]).toBeLessThan(
-      mockNotifyWalletLocked.mock.invocationCallOrder[0],
-    )
-    expect(mockNotifyWalletLocked).toHaveBeenCalledTimes(1)
-    // the same lock path stamps the revocation epoch too — this expiry is a
-    // real revocation, not a liveness refresh
-    expect(mockStampGrantsRevoked).toHaveBeenCalledTimes(1)
+    expect(mockStampWalletAccount).not.toHaveBeenCalled()
   })
 
-  it('a registry inside the timeout resumes: no notify, mirror re-stamped with the registry clock', () => {
-    const logoutDate = Date.now() - 5 * 60 * 1000
-    mockGetItem.mockReturnValue(unlockedAccount(logoutDate))
+  it('a registry inside the timeout resumes and publishes its wallet again', () => {
+    mockGetItem.mockReturnValue(unlockedAccount(Date.now() - 5 * 60 * 1000))
     const { captureContextValue, act } = loadAccountProvider()
     const value = captureContextValue()
 
@@ -186,26 +147,12 @@ describe('AccountProvider lock/logout notifications', () => {
 
     expect(unlocked).toBe(true)
     expect(mockRemoveItem).not.toHaveBeenCalled()
-    expect(mockNotifyWalletLocked).not.toHaveBeenCalled()
-    // a resume is NOT a revocation: the epoch must stay untouched, or
-    // grants approved between the last lock and this resume would be
-    // falsely swept
-    expect(mockStampGrantsRevoked).not.toHaveBeenCalled()
-    // resumed before expiry: the mirror must hold the SAME idle clock the
-    // registry does — a pagehide-stamped mirror must not expire while an
-    // open, unlocked wallet is live, and a NUMBER stamp keeps aging if the
-    // session is later hard-killed without a pagehide (never a permanent
-    // null the worker could never sweep across restarts)
-    expect(mockStampWalletLock).toHaveBeenCalledWith(logoutDate, null)
+    expect(mockStampWalletAccount).toHaveBeenCalledWith('acc-1')
   })
 
-  it('a registry without an idle clock fails closed: locks and notifies', () => {
-    // Only reachable for a registry written by a pre-fix build (unlock now
-    // always stamps the clock): the session's age is unknown, so it must
-    // lock, not stay open.
+  it('a registry without an idle clock fails closed and locks', () => {
     mockGetItem.mockReturnValue(unlockedAccount())
-    const { captureContextValue, act, loginTimeoutMinutes } =
-      loadAccountProvider()
+    const { captureContextValue, act } = loadAccountProvider()
     const value = captureContextValue()
 
     let unlocked
@@ -215,16 +162,10 @@ describe('AccountProvider lock/logout notifications', () => {
 
     expect(unlocked).toBe(false)
     expect(mockRemoveItem).toHaveBeenCalledWith('unlockedAccount')
-    // the unknown-age session must stamp an ALREADY-EXPIRED mirror, so a
-    // lost notify is swept immediately — never a fresh 30-minute TTL
-    const [stampedAt] = mockStampWalletLock.mock.calls[0]
-    expect(stampedAt).toBeLessThanOrEqual(
-      Date.now() - loginTimeoutMinutes * 60 * 1000,
-    )
-    expect(mockNotifyWalletLocked).toHaveBeenCalledTimes(1)
+    expect(mockStampWalletAccount).not.toHaveBeenCalled()
   })
 
-  it('unlocking stamps the idle clock and mirrors it as a number (never null)', () => {
+  it('unlocking stamps the idle clock and publishes the wallet', () => {
     const { captureContextValue, act } = loadAccountProvider()
     const value = captureContextValue()
 
@@ -232,38 +173,13 @@ describe('AccountProvider lock/logout notifications', () => {
       value.setWalletInfo(['addr'], 'acc-1', 'Main')
     })
 
-    // The idle clock is stamped AT unlock: it is what makes a page killed
-    // before any pagehide age out on reopen.
     const [registryKey, stored] = mockSetItem.mock.calls[0]
     expect(registryKey).toBe('unlockedAccount')
     expect(stored.logoutDate).toEqual(expect.any(Number))
-    // the mirror carries the SAME fresh clock: a stale expired mirror must
-    // not sweep the new session's grants, and a hard kill (no pagehide)
-    // leaves an AGING stamp the worker sweeps after the lock deadline —
-    // never a permanent null
-    expect(stored.delegationSession).toEqual({
-      accountId: 'acc-1',
-      epoch: expect.stringMatching(/^[0-9a-f-]{36}$/),
-    })
-    expect(mockStampWalletLock).toHaveBeenCalledWith(
-      stored.logoutDate,
-      stored.delegationSession,
-    )
-    // the stamp lands BEFORE the registry write: a page killed between the
-    // two writes must not leave the previous session's EXPIRED mirror
-    // witnessing against the new session's grants at the next worker boot
-    expect(mockStampWalletLock.mock.invocationCallOrder[0]).toBeLessThan(
-      mockSetItem.mock.invocationCallOrder[0],
-    )
-    expect(mockNotifyWalletLocked).not.toHaveBeenCalled()
-    // THE FIX INVARIANT: an unlock re-stamps ONLY the liveness mirror — it
-    // must never touch the revocation epoch, or a re-unlock would erase the
-    // lost-notify logout's witness before the worker observes it (and a
-    // spurious epoch would revoke grants approved before the unlock)
-    expect(mockStampGrantsRevoked).not.toHaveBeenCalled()
+    expect(mockStampWalletAccount).toHaveBeenCalledWith('acc-1')
   })
 
-  it('pagehide stamps the idle clock and mirrors it for the worker', () => {
+  it('pagehide stamps the idle clock', () => {
     mockGetItem.mockReturnValue(unlockedAccount())
     const { captureContextValue, act } = loadAccountProvider()
     captureContextValue()
@@ -272,27 +188,25 @@ describe('AccountProvider lock/logout notifications', () => {
       window.dispatchEvent(new Event('pagehide'))
     })
 
-    // the provider removes its pagehide listener on unmount, so only this
-    // test's mount handler fires
-    expect(mockSetItem).toHaveBeenCalled()
     const [, stored] = mockSetItem.mock.calls.at(-1)
     expect(stored.logoutDate).toEqual(expect.any(Number))
-    // the mirror carries the SAME timestamp the registry was stamped with —
-    // the worker applies the same 30-minute constant to it
-    expect(mockStampWalletLock).toHaveBeenLastCalledWith(
-      stored.logoutDate,
-      null,
-    )
-    expect(mockNotifyWalletLocked).not.toHaveBeenCalled()
-    // a pagehide (live session keeping its stamp current) is not a
-    // revocation either: no epoch
-    expect(mockStampGrantsRevoked).not.toHaveBeenCalled()
+  })
+
+  it('pagehide without a session writes nothing', () => {
+    mockGetItem.mockReturnValue(null)
+    const { captureContextValue, act } = loadAccountProvider()
+    captureContextValue()
+
+    act(() => {
+      window.dispatchEvent(new Event('pagehide'))
+    })
+
+    expect(mockSetItem).not.toHaveBeenCalled()
   })
 })
 
 // The in-page inactivity auto-lock: an OPEN page never fires pagehide, so a
-// 30-second interval watches the idle clock and locks through the same
-// revoke path (registry clear + mirror stamp + notify) when it expires.
+// 30-second interval watches the idle clock and locks when it expires.
 describe('AccountProvider open-page inactivity auto-lock', () => {
   const registryKey = 'unlockedAccount'
   let registryStore
@@ -303,9 +217,6 @@ describe('AccountProvider open-page inactivity auto-lock', () => {
   beforeEach(() => {
     jest.resetAllMocks()
     jest.useFakeTimers()
-    // Model localStorage's read-after-remove reality: the interval keeps
-    // ticking, so a locked wallet must look GONE from the registry, not
-    // merely flagged.
     registryStore = new Map()
     mockGetItem.mockImplementation((key) => registryStore.get(key) ?? null)
     mockSetItem.mockImplementation((key, val) => registryStore.set(key, val))
@@ -317,39 +228,19 @@ describe('AccountProvider open-page inactivity auto-lock', () => {
   })
 
   it('an open page auto-locks after 30 minutes without activity', () => {
-    const mountTime = Date.now()
-    // live session, 5 minutes already idle
-    seedRegistry(mountTime - 5 * 60 * 1000)
+    seedRegistry(Date.now() - 5 * 60 * 1000)
     const { captureLiveContextValue, act } = loadAccountProvider()
     const getValue = captureLiveContextValue()
 
-    // advance past the 30-minute boundary (rounded whole minutes, the same
-    // rule the worker sweep applies to the mirror)
     act(() => {
       jest.advanceTimersByTime(26 * 60 * 1000)
     })
 
     expect(mockRemoveItem).toHaveBeenCalledWith('unlockedAccount')
-    // the mirror carries the ORIGINAL idle clock, not the lock moment —
-    // it is already expired, so the worker sweeps grants immediately
-    expect(mockStampWalletLock).toHaveBeenCalledWith(
-      mountTime - 5 * 60 * 1000,
-      null,
-    )
-    expect(mockStampWalletLock.mock.invocationCallOrder[0]).toBeLessThan(
-      mockNotifyWalletLocked.mock.invocationCallOrder[0],
-    )
-    expect(mockNotifyWalletLocked).toHaveBeenCalledTimes(1)
-    // the open UI reflects the lock: the in-page session state is cleared
     expect(getValue().addresses).toBe('')
     expect(getValue().accountID).toBe('')
     expect(getValue().accountName).toBe('')
-    // the auto-lock is a real revocation: the epoch witness is stamped
-    // too (before the notify, like logout)
-    expect(mockStampGrantsRevoked).toHaveBeenCalledTimes(1)
-    expect(mockStampGrantsRevoked.mock.invocationCallOrder[0]).toBeLessThan(
-      mockNotifyWalletLocked.mock.invocationCallOrder[0],
-    )
+    expect(getValue().lockedAt).toBeNull()
   })
 
   it('user activity inside the window resets the timer: no lock until idle again', () => {
@@ -358,61 +249,54 @@ describe('AccountProvider open-page inactivity auto-lock', () => {
     const { captureLiveContextValue, act } = loadAccountProvider()
     captureLiveContextValue()
 
-    // 29 idle minutes: inside the window, no lock
     act(() => {
       jest.advanceTimersByTime(29 * 60 * 1000)
     })
     expect(mockRemoveItem).not.toHaveBeenCalled()
-    expect(mockNotifyWalletLocked).not.toHaveBeenCalled()
 
-    // user activity resets the clock — and persists the refreshed registry
-    // clock a killed page would reopen with
     act(() => {
       window.dispatchEvent(new Event('pointerdown'))
     })
     const [, stored] = mockSetItem.mock.calls.at(-1)
     expect(stored.logoutDate).toBe(mountTime + 29 * 60 * 1000)
 
-    // another 29 idle minutes: still inside the refreshed window
     act(() => {
       jest.advanceTimersByTime(29 * 60 * 1000)
     })
     expect(mockRemoveItem).not.toHaveBeenCalled()
-    expect(mockNotifyWalletLocked).not.toHaveBeenCalled()
 
-    // once the refreshed clock itself goes idle, the lock fires
     act(() => {
       jest.advanceTimersByTime(29 * 60 * 1000 + 30 * 1000)
     })
     expect(mockRemoveItem).toHaveBeenCalledWith('unlockedAccount')
-    expect(mockNotifyWalletLocked).toHaveBeenCalledTimes(1)
   })
 
   it('a page killed before any pagehide locks on reopen once its clock expires', () => {
-    const mountTime = Date.now()
-    // unclean kill: no pagehide was ever stamped — the registry still holds
-    // the clock persisted at the last unlock/activity refresh, 31 min ago
-    seedRegistry(mountTime - 31 * 60 * 1000)
+    seedRegistry(Date.now() - 31 * 60 * 1000)
     const { captureLiveContextValue, act } = loadAccountProvider()
     const getValue = captureLiveContextValue()
 
-    // no isAccountUnlocked call at all — the provider's own interval locks
     act(() => {
       jest.advanceTimersByTime(30 * 1000)
     })
 
     expect(mockRemoveItem).toHaveBeenCalledWith('unlockedAccount')
-    expect(mockStampWalletLock).toHaveBeenCalledWith(
-      mountTime - 31 * 60 * 1000,
-      null,
-    )
-    expect(mockNotifyWalletLocked).toHaveBeenCalledTimes(1)
     expect(getValue().addresses).toBe('')
   })
 
+  it('a locked page keeps ticking without locking again', () => {
+    const { captureLiveContextValue, act } = loadAccountProvider()
+    captureLiveContextValue()
+
+    act(() => {
+      jest.advanceTimersByTime(60 * 1000)
+    })
+
+    expect(mockRemoveItem).not.toHaveBeenCalled()
+  })
+
   it('a reopen inside the timeout resumes and keeps its accrued idle clock', () => {
-    const mountTime = Date.now()
-    seedRegistry(mountTime - 20 * 60 * 1000)
+    seedRegistry(Date.now() - 20 * 60 * 1000)
     const { captureLiveContextValue, act } = loadAccountProvider()
     const getValue = captureLiveContextValue()
 
@@ -420,33 +304,17 @@ describe('AccountProvider open-page inactivity auto-lock', () => {
     act(() => {
       unlocked = getValue().isAccountUnlocked(false)
     })
-    // resume-inside-timeout branch: unlocked, mirror re-stamped with the
-    // registry's accrued idle clock (a NUMBER, never null)
     expect(unlocked).toBe(true)
-    expect(mockNotifyWalletLocked).not.toHaveBeenCalled()
-    expect(mockStampWalletLock).toHaveBeenCalledWith(
-      mountTime - 20 * 60 * 1000,
-      null,
-    )
 
-    // 9 more minutes: still inside the window, no lock
     act(() => {
       jest.advanceTimersByTime(9 * 60 * 1000)
     })
     expect(mockRemoveItem).not.toHaveBeenCalled()
-    expect(mockNotifyWalletLocked).not.toHaveBeenCalled()
 
-    // crossing the ORIGINAL clock's boundary locks — the mount did not
-    // grant a fresh 30-minute window
     act(() => {
       jest.advanceTimersByTime(10 * 60 * 1000)
     })
     expect(mockRemoveItem).toHaveBeenCalledWith('unlockedAccount')
-    expect(mockStampWalletLock).toHaveBeenLastCalledWith(
-      mountTime - 20 * 60 * 1000,
-      null,
-    )
-    expect(mockNotifyWalletLocked).toHaveBeenCalledTimes(1)
   })
 
   it('activity persist is throttled; pointerdown, keydown and wheel all refresh the clock', () => {
@@ -455,7 +323,6 @@ describe('AccountProvider open-page inactivity auto-lock', () => {
     const { captureLiveContextValue, act } = loadAccountProvider()
     captureLiveContextValue()
 
-    // pointerdown past the throttle window persists the refreshed clock
     act(() => {
       jest.advanceTimersByTime(61 * 1000)
     })
@@ -467,7 +334,6 @@ describe('AccountProvider open-page inactivity auto-lock', () => {
       mountTime + 61 * 1000,
     )
 
-    // keydown INSIDE the persist window must not rewrite the registry
     act(() => {
       jest.advanceTimersByTime(1000)
     })
@@ -476,8 +342,6 @@ describe('AccountProvider open-page inactivity auto-lock', () => {
     })
     expect(mockSetItem).toHaveBeenCalledTimes(1)
 
-    // wheel after the window persists again — each input path refreshes the
-    // shared clock the lock decision keys on
     act(() => {
       jest.advanceTimersByTime(61 * 1000)
     })
@@ -488,48 +352,152 @@ describe('AccountProvider open-page inactivity auto-lock', () => {
     expect(registryStore.get(registryKey).logoutDate).toBe(
       mountTime + 123 * 1000,
     )
-    // the clock never went idle long enough to lock
-    expect(mockNotifyWalletLocked).not.toHaveBeenCalled()
+    expect(mockRemoveItem).not.toHaveBeenCalled()
   })
 
-  it('the throttled activity persist refreshes the lock mirror with the same clock', () => {
-    const mountTime = Date.now()
-    seedRegistry(mountTime)
+  const resumeSession = (getValue, act) =>
+    act(() => {
+      getValue().isAccountUnlocked(true)
+    })
+
+  const lockElsewhere = (act, key = registryKey) => {
+    registryStore.delete(registryKey)
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key, newValue: null }))
+    })
+  }
+
+  it('an open session that auto-locks tells the app to leave it', () => {
+    seedRegistry(Date.now() - 5 * 60 * 1000)
+    const { captureLiveContextValue, act } = loadAccountProvider()
+    const getValue = captureLiveContextValue()
+    resumeSession(getValue, act)
+    expect(getValue().addresses).toBe('addr')
+
+    act(() => {
+      jest.advanceTimersByTime(26 * 60 * 1000)
+    })
+
+    expect(getValue().addresses).toBe('')
+    const { lockedAt } = getValue()
+    expect(lockedAt).toEqual(expect.any(Number))
+
+    act(() => {
+      jest.advanceTimersByTime(60 * 1000)
+    })
+    expect(getValue().lockedAt).toBe(lockedAt)
+  })
+
+  it('leaves a registry without an idle clock to the unlock check', () => {
+    seedRegistry()
     const { captureLiveContextValue, act } = loadAccountProvider()
     captureLiveContextValue()
 
-    // a persist past the throttle window stamps the mirror with the SAME
-    // refreshed clock it wrote to the registry: an active session's mirror
-    // stamp is at most one persist interval stale, so the worker can never
-    // false-sweep a live wallet
     act(() => {
-      jest.advanceTimersByTime(61 * 1000)
+      jest.advanceTimersByTime(60 * 1000)
     })
-    act(() => {
-      window.dispatchEvent(new Event('pointerdown'))
-    })
-    expect(registryStore.get(registryKey).logoutDate).toBe(
-      mountTime + 61 * 1000,
-    )
-    expect(mockStampWalletLock).toHaveBeenLastCalledWith(
-      mountTime + 61 * 1000,
-      null,
-    )
 
-    // a throttle-SUPPRESSED activity persists nothing and must not stamp
-    // the mirror either — the mirror only ever moves with the registry
+    expect(mockRemoveItem).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['the wallet is locked', registryKey],
+    ['every stored value is cleared', null],
+  ])('a session ends at once when, in another window, %s', (_case, key) => {
+    seedRegistry(Date.now())
+    const { captureLiveContextValue, act } = loadAccountProvider()
+    const getValue = captureLiveContextValue()
+    resumeSession(getValue, act)
+
+    lockElsewhere(act, key)
+
+    expect(getValue().addresses).toBe('')
+    expect(getValue().accountID).toBe('')
+    expect(getValue().accountName).toBe('')
+    expect(getValue().lockedAt).toBe(Date.now())
+  })
+
+  it('a session unlocked on this page ends when another window locks the wallet', () => {
+    const { captureLiveContextValue, act } = loadAccountProvider()
+    const getValue = captureLiveContextValue()
     act(() => {
-      jest.advanceTimersByTime(1000)
+      getValue().setWalletInfo('addr', 'acc-1', 'Main')
+    })
+
+    lockElsewhere(act)
+
+    expect(getValue().lockedAt).toBe(Date.now())
+  })
+
+  it('another window writing the wallet or anything else leaves the session alone', () => {
+    seedRegistry(Date.now())
+    const { captureLiveContextValue, act } = loadAccountProvider()
+    const getValue = captureLiveContextValue()
+    resumeSession(getValue, act)
+
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent('storage', { key: registryKey, newValue: '{}' }),
+      )
+    })
+    lockElsewhere(act, 'theme')
+
+    expect(getValue().addresses).toBe('addr')
+    expect(getValue().lockedAt).toBeNull()
+  })
+
+  it('a session locked on this page some other way ends by the next check', () => {
+    seedRegistry(Date.now())
+    const { captureLiveContextValue, act } = loadAccountProvider()
+    const getValue = captureLiveContextValue()
+    resumeSession(getValue, act)
+    registryStore.delete(registryKey)
+
+    act(() => {
+      jest.advanceTimersByTime(30 * 1000)
+    })
+
+    expect(getValue().addresses).toBe('')
+    expect(getValue().lockedAt).toBe(Date.now())
+  })
+
+  it('locking from this page leaves the move to the page that locked', () => {
+    seedRegistry(Date.now())
+    const { captureLiveContextValue, act } = loadAccountProvider()
+    const getValue = captureLiveContextValue()
+    resumeSession(getValue, act)
+
+    act(() => {
+      getValue().logout()
     })
     act(() => {
-      window.dispatchEvent(new Event('keydown'))
+      jest.advanceTimersByTime(30 * 1000)
     })
-    expect(mockSetItem).toHaveBeenCalledTimes(1)
-    expect(mockStampWalletLock).toHaveBeenLastCalledWith(
-      mountTime + 61 * 1000,
-      null,
-    )
-    // an activity refresh is a liveness mirror write only — never an epoch
-    expect(mockStampGrantsRevoked).not.toHaveBeenCalled()
+
+    expect(getValue().addresses).toBe('')
+    expect(getValue().lockedAt).toBeNull()
+  })
+
+  it('a page without a session is told nothing when the wallet locks elsewhere', () => {
+    const { captureLiveContextValue, act } = loadAccountProvider()
+    const getValue = captureLiveContextValue()
+
+    lockElsewhere(act)
+
+    expect(getValue().lockedAt).toBeNull()
+  })
+
+  it('stops listening once unmounted', () => {
+    seedRegistry(Date.now())
+    const { captureLiveContextValue, act } = loadAccountProvider()
+    const getValue = captureLiveContextValue()
+    resumeSession(getValue, act)
+    const removed = jest.spyOn(window, 'removeEventListener')
+
+    mountedCleanup()
+    mountedCleanup = null
+
+    expect(removed).toHaveBeenCalledWith('storage', expect.any(Function))
+    removed.mockRestore()
   })
 })

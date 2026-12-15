@@ -1,0 +1,42 @@
+.head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.names {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.title {
+  font: var(--mo-text-sheet-title);
+  color: var(--mo-ink-900);
+}
+
+.poolId {
+  font: var(--mo-text-wallet-address);
+  font-size: 11px;
+  color: var(--mo-ink-400);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.tag {
+  display: flex;
+  margin-top: 2px;
+}
+
+.actions {
+  display: flex;
+  gap: 9px;
+  margin-top: 16px;
+}
+
+.action {
+  flex: 1;
+}

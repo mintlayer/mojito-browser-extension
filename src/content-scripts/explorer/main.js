@@ -1,6 +1,4 @@
 /* eslint-disable no-undef */
-import { createPendingRequests } from './pendingRequests'
-
 export const initExplorerContentScript = () => {
   const api = typeof browser !== 'undefined' ? browser : chrome
 
@@ -11,18 +9,24 @@ export const initExplorerContentScript = () => {
     window.postMessage(cloneForPage(message), '*')
   }
 
+  const NETWORKS = ['mainnet', 'testnet']
+  const networkOf = (value) => (NETWORKS.includes(value) ? value : undefined)
+
   // Inject mojito.js into the page
-  try {
-    const script = document.createElement('script')
-    script.src = api.runtime.getURL('mojito.js')
-    script.onload = () => script.remove()
-    ;(document.head || document.documentElement).appendChild(script)
-  } catch (error) {
-    console.error('[Mojito] Failed to inject SDK:', error)
+  const injectProvider = (network) => {
+    try {
+      const script = document.createElement('script')
+      script.src = api.runtime.getURL('mojito.js')
+      if (network) script.dataset.network = network
+      script.onload = () => script.remove()
+      ;(document.head || document.documentElement).appendChild(script)
+    } catch (error) {
+      console.error('[Mojito] Failed to inject SDK:', error)
+    }
   }
 
   const origin = window.location.origin
-  const pendingRequests = createPendingRequests()
+  const pendingRequests = new Map() // requestId -> timeout id
   const RESPONSE_TIMEOUT_MS = 5 * 60 * 1000 // approvals can take a while
 
   // Instance ownership: on extension reload/update Chrome injects a fresh
@@ -38,56 +42,42 @@ export const initExplorerContentScript = () => {
   // error instead of hanging until the timeout.
   let contextInvalidated = false
 
-  const failRequest = (entry, code, message) => {
-    if (!pendingRequests.finish(entry)) return
+  const failRequest = (requestId, code, message) => {
+    if (!pendingRequests.has(requestId)) return
+
+    clearTimeout(pendingRequests.get(requestId))
+    pendingRequests.delete(requestId)
     postToPage({
       type: 'MINTLAYER_RESPONSE',
-      requestId: entry.pageId,
+      requestId,
       error: { code, message },
     })
   }
 
-  // Tell pages with an existing session as soon as the content script loads.
-  try {
-    api.runtime.sendMessage({ method: 'getSession', origin }, (response) => {
-      if (api.runtime.lastError || !response?.result) return
-
-      postToPage({
-        type: 'MINTLAYER_EVENT',
-        event: 'accountsChanged',
-        data: response.result.address,
-      })
+  const startSession = (session) => {
+    injectProvider(networkOf(session?.network))
+    if (!session) return
+    postToPage({
+      type: 'MINTLAYER_EVENT',
+      event: 'accountsChanged',
+      data: session.address,
     })
-  } catch (error) {
-    // Nothing sensible to do at load time if the context is already gone.
-    console.error('[Mojito] Extension context unavailable:', error.message)
   }
 
-  let documentLive = true
-  window.addEventListener('pagehide', () => {
-    documentLive = false
-    for (const entry of pendingRequests.currentDelegations())
-      failRequest(
-        entry,
-        'SESSION_MISMATCH',
-        'The delegation page was closed or navigated. Check the wallet before trying again.',
-      )
-  })
-  window.addEventListener('pageshow', (event) => {
-    if (event.persisted) documentLive = true
-  })
-  // The worker sends the delegation ping only to the browser-identified
-  // requesting document; a bridge timeout or navigation ends that request.
+  try {
+    api.runtime.sendMessage({ method: 'getSession', origin }, (response) => {
+      startSession(api.runtime.lastError ? null : response?.result)
+    })
+  } catch (error) {
+    console.error('[Mojito] Extension context unavailable:', error.message)
+    injectProvider()
+  }
+
+  // Self-healing ping: the background pings every tab on extension
+  // install/update/reload and re-injects this script where the ping fails.
   api.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (message?.type === 'MOJITO_PING') {
       sendResponse({ pong: true })
-    } else if (message?.type === 'MOJITO_DELEGATION_PENDING') {
-      sendResponse({
-        pending:
-          documentLive &&
-          window[OWNER_KEY] === myInstanceId &&
-          pendingRequests.ownsDelegation(message.token),
-      })
     }
   })
 
@@ -124,7 +114,7 @@ export const initExplorerContentScript = () => {
     // Cap concurrent pending requests: a hostile page must not be able to
     // grow unbounded timer/background pressure in its own tab.
     const MAX_PENDING_REQUESTS = 10
-    if (pendingRequests.size() >= MAX_PENDING_REQUESTS) {
+    if (pendingRequests.size >= MAX_PENDING_REQUESTS) {
       postToPage({
         type: 'MINTLAYER_RESPONSE',
         requestId,
@@ -154,21 +144,13 @@ export const initExplorerContentScript = () => {
 
     const timeoutId = setTimeout(() => {
       failRequest(
-        entry,
+        requestId,
         'TIMEOUT',
-        event.data.method === 'delegate'
-          ? 'The delegation outcome is unknown. Check the wallet before trying again.'
-          : 'The wallet did not respond in time. Please try again.',
+        'The wallet did not respond in time. Please try again.',
       )
     }, RESPONSE_TIMEOUT_MS)
 
-    // The token belongs to this content-script request instance, not to the
-    // page. Reusing a page correlation ID cannot revive an older approval.
-    const entry = pendingRequests.start(
-      requestId,
-      timeoutId,
-      event.data.method === 'delegate',
-    )
+    pendingRequests.set(requestId, timeoutId)
 
     try {
       api.runtime.sendMessage(
@@ -176,21 +158,28 @@ export const initExplorerContentScript = () => {
           requestId,
           method: event.data.method,
           params: event.data.params || {},
-          ...(entry.token && { delegationToken: entry.token }),
         },
         (response) => {
-          const runtimeError = api.runtime.lastError
-          if (!pendingRequests.finish(entry)) return
+          if (!pendingRequests.has(requestId)) return
+
+          if (api.runtime.lastError) {
+            console.error('[Mojito] Runtime error:', api.runtime.lastError)
+            failRequest(
+              requestId,
+              'EXTENSION_ERROR',
+              'Could not reach the wallet. Is it installed and enabled?',
+            )
+            return
+          }
+
+          clearTimeout(pendingRequests.get(requestId))
+          pendingRequests.delete(requestId)
+
           postToPage({
             type: 'MINTLAYER_RESPONSE',
             requestId,
-            result: runtimeError ? undefined : response?.result,
-            error: runtimeError
-              ? {
-                  code: 'EXTENSION_ERROR',
-                  message: 'Could not reach the wallet.',
-                }
-              : response?.error,
+            result: response?.result,
+            error: response?.error,
           })
         },
       )
@@ -200,7 +189,7 @@ export const initExplorerContentScript = () => {
       console.error('[Mojito] Extension context invalidated:', error.message)
       contextInvalidated = true
       failRequest(
-        entry,
+        requestId,
         'CONTEXT_INVALIDATED',
         'The wallet was reloaded or updated. Reload this page and connect again.',
       )

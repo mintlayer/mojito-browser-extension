@@ -1,20 +1,30 @@
-import { useState, useContext, ChangeEvent, ReactNode } from 'react'
-
-import { CenteredLayout } from '@LayoutComponents'
-import { Button, Error } from '@BasicComponents'
-import { Login } from '@ContainerComponents'
-
-import { Account } from '@Entities'
-import { AccountContext, MintlayerContext } from '@Contexts'
+import { FormEvent, useContext, useState } from 'react'
 import { useNavigate } from 'react-router'
+
+import { Button, Icon, Input, Sheet } from '@BasicComponents'
+import { DetailCard, SecurityNote } from '@ComposedComponents'
+import { Account } from '@Entities'
+import { notifyAccountDeleted } from '@Browser'
+import { AccountContext, MintlayerContext } from '@Contexts'
+import { Wallet } from '@Helpers'
+
+import AcknowledgeRow from './AcknowledgeRow'
 
 import styles from './DeleteAccount.module.css'
 
+const SEED_SAVED = 'I have saved the recovery phrase of this wallet'
+const IRREVERSIBLE = 'I understand this cannot be undone'
+const WRONG_PASSWORD = 'Incorrect password'
+const DELETE_FAILED =
+  'Something went wrong while deleting your wallet. Please try again.'
+
 const DeleteAccount = () => {
-  const [step, setStep] = useState(1)
+  const [step, setStep] = useState<'confirm' | 'password'>('confirm')
   const [seedSaved, setSeedSaved] = useState(false)
   const [understandIrreversible, setUnderstandIrreversible] = useState(false)
-  const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
   const {
     logout,
     verifyAccountsExistence,
@@ -23,39 +33,35 @@ const DeleteAccount = () => {
   } = useContext(AccountContext)
   const { setAllDataFetching } = useContext(MintlayerContext)
   const navigate = useNavigate()
+  const name = Wallet.walletName(deletingAccount)
 
-  const canProceed = seedSaved && understandIrreversible
+  const close = () => {
+    if (!busy) setRemoveAccountPopupOpen(false)
+  }
 
-  const nextButonClickHandler = () => setStep(2)
+  const backToConfirm = () => {
+    setPassword('')
+    setError('')
+    setStep('confirm')
+  }
 
-  const deleteAccountHandler = async (
-    addresses: unknown,
-    accountId: string | number,
-  ) => {
+  const deleteAccount = async () => {
     try {
-      await Account.deleteAccount(accountId as string)
+      await Account.deleteAccount(deletingAccount.id)
     } catch (e) {
-      // The wallet still exists: the session stays unlocked and its grants
-      // keep answering, so revocation must NOT fire for a delete that never
-      // happened. SetPassword never leaves its loading state once onSubmit
-      // fires, so surface the failure here — a permanent loading screen
-      // with no feedback would hard-stick the user.
       console.error(e)
-      setDeleteError(
-        'Something went wrong while deleting your wallet. Please try again.',
-      )
+      setError(DELETE_FAILED)
+      setBusy(false)
       return
     }
-    // SECURITY: logout is what revokes the dApp connection grants (see
-    // AccountProvider.logout). It must fire the moment the wallet data is
-    // gone — BEFORE anything that can fail or that the page teardown can
-    // interrupt — so a completed delete can never leave the grants alive.
-    // The mirror stamp inside logout lands before the notify, so even a
-    // lost message is swept at the worker's next boot.
+    // SECURITY: the dApp grants of the deleted wallet are revoked the moment
+    // its data is gone — BEFORE anything that can fail or that the page
+    // teardown can interrupt.
+    notifyAccountDeleted(deletingAccount.id)
     logout()
     // Cosmetic accounts refresh only, best-effort: its failure must never
     // strand the user on the now-dead password screen or read as a delete
-    // failure — the revocation already fired above.
+    // failure.
     try {
       await verifyAccountsExistence()
     } catch (e) {
@@ -66,150 +72,160 @@ const DeleteAccount = () => {
     setRemoveAccountPopupOpen(false)
   }
 
-  const onCancel = () => {
-    setRemoveAccountPopupOpen(false)
+  const submitPassword = async (event: FormEvent) => {
+    event.preventDefault()
+    if (!password || busy) return
+    setBusy(true)
+    setError('')
+    let valid
+    try {
+      valid = await Account.checkPasswordValidity(deletingAccount.id, password)
+    } catch (e) {
+      console.error(e)
+      setError(DELETE_FAILED)
+      setBusy(false)
+      return
+    }
+    if (!valid) {
+      setError(WRONG_PASSWORD)
+      setBusy(false)
+      return
+    }
+    await deleteAccount()
   }
 
-  const label = (): ReactNode => (
-    <div className={styles.labelRow}>
-      <div>
-        <h1>{deletingAccount.name}</h1>
-      </div>
-      <p>Enter your password to delete this wallet</p>
-    </div>
-  )
-
   return (
-    <CenteredLayout>
-      {step === 1 && (
-        <div className={styles.container}>
-          <div className={styles.warningBadge}>
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              fill="none"
-              viewBox="0 0 24 24"
-              strokeWidth="1.5"
-              stroke="currentColor"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z"
-              />
-            </svg>
-          </div>
-
-          <h2 className={styles.title}>Delete wallet permanently?</h2>
-          <p className={styles.subtitle}>
-            All local data associated with this wallet will be permanently lost.
-          </p>
-
-          <div className={styles.warningBox}>
-            <svg
-              className={styles.warningBoxIcon}
-              xmlns="http://www.w3.org/2000/svg"
-              fill="none"
-              viewBox="0 0 24 24"
-              strokeWidth="1.5"
-              stroke="currentColor"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z"
-              />
-            </svg>
-            <div className={styles.warningBoxContent}>
-              <strong>This action cannot be undone</strong>
-              <span>
-                Make sure you have securely saved your seed phrase before
-                proceeding.
+    <Sheet
+      open
+      onClose={close}
+      label="Delete wallet"
+    >
+      <div
+        className={styles.sheet}
+        data-testid="delete-wallet-sheet"
+      >
+        {step === 'confirm' ? (
+          <>
+            <div className={styles.head}>
+              <span className={styles.tile}>
+                <Icon
+                  name="trash"
+                  size={22}
+                  color="var(--mo-accent)"
+                />
               </span>
+              <h2 className={styles.title}>Delete this wallet?</h2>
             </div>
-          </div>
-
-          <div className={styles.checkboxList}>
-            <label className={styles.checkboxItem}>
-              <input
-                type="checkbox"
-                checked={seedSaved}
-                onChange={(e: ChangeEvent<HTMLInputElement>) =>
-                  setSeedSaved(e.target.checked)
-                }
+            <p className={styles.lead}>
+              Mojito removes it from this device. Its coins stay on the chain,
+              and only its recovery phrase reaches them again.
+            </p>
+            <div className={styles.card}>
+              <DetailCard
+                dataTestId="delete-wallet-details"
+                rows={[{ label: 'Wallet', value: name }]}
               />
-              <span>I have saved my seed phrase in a safe place</span>
-            </label>
-            <label className={styles.checkboxItem}>
-              <input
-                type="checkbox"
-                checked={understandIrreversible}
-                onChange={(e: ChangeEvent<HTMLInputElement>) =>
-                  setUnderstandIrreversible(e.target.checked)
-                }
+            </div>
+            <p className={styles.warning}>
+              A wallet whose recovery phrase you do not have cannot be opened
+              again.
+            </p>
+            <div className={styles.note}>
+              <SecurityNote
+                icon="info"
+                text="Sites connected to this wallet lose access to it."
               />
-              <span>I understand this action is irreversible</span>
-            </label>
-          </div>
-
-          <div className={styles.buttonRow}>
-            <Button
-              alternate
-              onClickHandle={onCancel}
-              extraStyleClasses={[styles.cancelButton]}
-            >
-              Cancel
-            </Button>
-            <Button
-              onClickHandle={nextButonClickHandler}
-              extraStyleClasses={[styles.deleteButton]}
-              disabled={!canProceed}
-            >
-              <span className={styles.deleteButtonInner}>
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  strokeWidth="1.5"
-                  stroke="currentColor"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="m14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 0 1-2.244 2.077H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 0 0-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 0 0-7.5 0"
-                  />
-                </svg>
-                Delete wallet
-              </span>
-            </Button>
-          </div>
-        </div>
-      )}
-      {step === 2 && deleteError && (
-        <CenteredLayout>
-          <div className={styles.container}>
-            <h2 className={styles.title}>Error deleting wallet</h2>
-            <Error error={deleteError} />
-            <div className={styles.buttonRow}>
+            </div>
+            <AcknowledgeRow
+              label={SEED_SAVED}
+              checked={seedSaved}
+              onChange={setSeedSaved}
+            />
+            <AcknowledgeRow
+              label={IRREVERSIBLE}
+              checked={understandIrreversible}
+              onChange={setUnderstandIrreversible}
+            />
+            <div className={styles.buttons}>
               <Button
-                onClickHandle={() => setDeleteError(null)}
-                extraStyleClasses={[styles.cancelButton]}
+                onClickHandle={() => setStep('password')}
+                disabled={!seedSaved || !understandIrreversible}
+                extraStyleClasses={[styles.action]}
+                dataTestId="delete-wallet-continue"
+              >
+                Delete wallet
+              </Button>
+              <Button
+                alternate
+                onClickHandle={close}
+                extraStyleClasses={[styles.action]}
+                dataTestId="delete-wallet-cancel"
+              >
+                Cancel
+              </Button>
+            </div>
+          </>
+        ) : (
+          <form
+            className={styles.form}
+            onSubmit={submitPassword}
+          >
+            <div className={styles.head}>
+              <span className={styles.tile}>
+                <Icon
+                  name="lock"
+                  size={22}
+                  color="var(--mo-accent)"
+                />
+              </span>
+              <h2 className={styles.title}>Confirm with your password</h2>
+            </div>
+            <p className={styles.lead}>
+              Enter the password of {name} to delete it from this device.
+            </p>
+            <div className={styles.field}>
+              <Input
+                password
+                value={password}
+                placeholder="Password"
+                focus
+                validity={error === WRONG_PASSWORD ? 'invalid' : null}
+                onChangeHandle={(event) => {
+                  setPassword(event.target.value)
+                  setError('')
+                }}
+              />
+            </div>
+            <p
+              className={styles.error}
+              role="alert"
+              data-testid="delete-wallet-error"
+            >
+              {error}
+            </p>
+            <div className={styles.buttons}>
+              <Button
+                buttonType="submit"
+                disabled={!password || busy}
+                extraStyleClasses={[styles.action]}
+                dataTestId="delete-wallet-submit"
+              >
+                {busy ? 'Deleting…' : 'Delete wallet'}
+              </Button>
+              <Button
+                alternate
+                onClickHandle={backToConfirm}
+                disabled={busy}
+                extraStyleClasses={[styles.action]}
+                dataTestId="delete-wallet-back"
               >
                 Back
               </Button>
             </div>
-          </div>
-        </CenteredLayout>
-      )}
-      {step === 2 && !deleteError && (
-        <Login.SetPassword
-          onSubmit={deleteAccountHandler}
-          checkPassword={Account.unlockAccount}
-          selectedAccount={deletingAccount}
-          buttonTitle="Delete Wallet"
-          customLabel={label()}
-        />
-      )}
-    </CenteredLayout>
+          </form>
+        )}
+      </div>
+    </Sheet>
   )
 }
 

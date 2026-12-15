@@ -17,12 +17,16 @@ test('Log in and Log out', async () => {
 
   await page.getByText(senderData.WALLET_NAME).click()
 
-  await expect(page.getByText('Welcome back')).toBeVisible()
+  await expect(page.getByTestId('lock-screen')).toBeVisible()
   await expect(page.getByText(senderData.WALLET_NAME).first()).toBeVisible()
 
   await page.fill('input[placeholder="Password"]', senderData.WALLET_PASSWORD)
   await page.getByTestId('login-password-submit').click()
 
-  await expect(page.getByText('Bitcoin (BTC)')).toBeVisible({ timeout: 30000 })
-  await expect(page.getByText('Mintlayer (ML)')).toBeVisible()
+  await expect(
+    page.getByTestId('crypto-item').filter({ hasText: 'Bitcoin' }),
+  ).toBeVisible({ timeout: 30000 })
+  await expect(
+    page.getByTestId('crypto-item').filter({ hasText: 'Mintlayer' }),
+  ).toBeVisible()
 })

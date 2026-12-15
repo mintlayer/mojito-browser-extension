@@ -1,155 +1,110 @@
-.container {
+.sheet,
+.form {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  padding: 20px;
-  max-width: 520px;
-  margin: 0 auto;
+  min-height: 0;
 }
 
-.warningBadge {
+.sheet {
+  overflow-y: auto;
+}
+
+.sheet > *,
+.form > * {
+  flex-shrink: 0;
+}
+
+.head {
   display: flex;
   align-items: center;
-  justify-content: center;
-  width: 60px;
-  height: 60px;
-  border-radius: 20px;
-  background: rgba(var(--color-red), 0.1);
-  border: 1px solid rgba(var(--color-red), 0.2);
-  margin-bottom: 20px;
+  gap: 12px;
 }
 
-.warningBadge svg {
-  width: 28px;
-  height: 28px;
-  color: rgb(var(--color-red));
+.tile {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  border-radius: var(--mo-radius-md);
+  background: var(--mo-accent-soft);
 }
 
 .title {
-  font-size: 20px;
-  font-weight: 700;
-  text-align: center;
-  color: var(--be-text-0);
-  margin-bottom: 8px;
+  font: var(--mo-text-sheet-title);
+  letter-spacing: var(--mo-tracking-sheet-title);
+  color: var(--mo-ink-900);
 }
 
-.subtitle {
-  font-size: 14px;
-  color: var(--be-text-2);
-  text-align: center;
-  margin-bottom: 24px;
+.lead {
+  margin-top: 12px;
+  font: var(--mo-text-step-sub);
+  color: var(--mo-ink-500);
 }
 
-.warningBox {
+.card {
+  margin-top: 16px;
+}
+
+.warning {
+  margin-top: 14px;
+  font: var(--mo-text-note);
+  color: var(--mo-danger);
+}
+
+.note {
+  margin-top: 14px;
+}
+
+.acknowledge {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 12px;
-  width: 100%;
-  padding: 16px;
-  border-radius: 16px;
-  background: rgba(var(--color-red), 0.08);
-  margin-bottom: 24px;
+  margin-top: 16px;
 }
 
-.warningBoxIcon {
-  flex-shrink: 0;
-  width: 22px;
-  height: 22px;
-  color: rgb(var(--color-red));
-  margin-top: 1px;
+.acknowledgeText {
+  flex: 1;
+  font: var(--mo-text-setting-title);
+  letter-spacing: var(--mo-tracking-setting-title);
+  color: var(--mo-ink-900);
 }
 
-.warningBoxContent strong {
-  display: block;
-  font-size: 14px;
-  font-weight: 700;
-  color: rgb(var(--color-red));
-  margin-bottom: 4px;
+.field {
+  margin-top: 18px;
 }
 
-.warningBoxContent span {
-  font-size: 13px;
-  color: rgb(var(--color-red));
-  opacity: 0.85;
+.field input[type] {
+  height: 54px;
+  padding-left: 16px;
 }
 
-.checkboxList {
+.field div > svg:first-child {
+  display: none;
+}
+
+.error {
+  min-height: 18px;
+  margin-top: 8px;
+  font: var(--mo-text-field-error);
+  color: var(--mo-danger);
+}
+
+.buttons {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.buttons .action {
   width: 100%;
-  margin-bottom: 24px;
+  height: 52px;
+  font: var(--mo-text-button);
+  letter-spacing: var(--mo-tracking-button);
 }
 
-.checkboxItem {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 14px 16px;
-  border-radius: 16px;
-  background: var(--be-bg-1);
-  cursor: pointer;
-  transition: background 0.2s ease;
-}
-
-.checkboxItem input {
-  appearance: none;
-  flex-shrink: 0;
-  width: 20px;
-  height: 20px;
-  border: 2px solid rgb(var(--color-light-gray));
-  border-radius: 6px;
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-.checkboxItem input:checked {
-  background: rgb(var(--color-red));
-  border-color: rgb(var(--color-red));
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'/%3E%3C/svg%3E");
-  background-size: 14px;
-  background-position: center;
-  background-repeat: no-repeat;
-}
-
-.checkboxItem span {
-  font-size: 14px;
-  color: var(--be-text-0);
-}
-
-.buttonRow {
-  display: flex;
-  gap: 12px;
-  width: 100%;
-}
-
-.cancelButton {
-  flex: 1;
-}
-
-.deleteButton {
-  flex: 1;
-  background-color: rgb(var(--color-red));
-}
-
-.deleteButton:hover,
-.deleteButton:focus {
-  background-color: rgb(var(--color-red));
-  opacity: 0.9;
-}
-
-.deleteButtonInner {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-}
-
-.deleteButtonInner svg {
-  width: 16px;
-  height: 16px;
-}
-
-.labelRow h1 {
-  margin-bottom: 30px;
+.buttons .action:disabled {
+  opacity: var(--mo-opacity-disabled-action);
 }

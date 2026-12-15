@@ -89,7 +89,6 @@ jest.mock('@Contexts', () => {
       tokenMap: {},
       allNetworkTokensData: [],
     }),
-    TransactionContext: makeCtx({}),
     ExchangeRatesContext: makeCtx({}),
   }
 })
@@ -234,8 +233,8 @@ describe('SignTransactionPage — intent acknowledgment gate on both approval pa
     renderSignPage(JSON.parse(JSON.stringify(intentRequest)))
 
     // open the approval modal — password path (wallet has no passkey)
-    fireEvent.click(screen.getByText('Approve and return to page'))
-    expect(screen.getByText('Re-enter your Password')).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('review-confirm'))
+    expect(screen.getByTestId('sign-password-sheet')).toBeInTheDocument()
 
     // a typed password satisfies the legacy password-only guard: before the
     // fix nothing else stood between this click and the signer
@@ -243,7 +242,7 @@ describe('SignTransactionPage — intent acknowledgment gate on both approval pa
       target: { value: 'wallet-password' },
     })
 
-    const approve = screen.getByText('Approve')
+    const approve = screen.getByTestId('review-send')
     expect(approve).toBeDisabled()
 
     // any submit attempt must be a no-op: no signing sink, no popup response
@@ -262,7 +261,7 @@ describe('SignTransactionPage — intent acknowledgment gate on both approval pa
   it('proceeds to sign once the intent acknowledgment is given (password path)', async () => {
     renderSignPage(JSON.parse(JSON.stringify(intentRequest)))
 
-    fireEvent.click(screen.getByText('Approve and return to page'))
+    fireEvent.click(screen.getByTestId('review-confirm'))
     fireEvent.change(screen.getByPlaceholderText('Enter your password'), {
       target: { value: 'wallet-password' },
     })
@@ -270,9 +269,9 @@ describe('SignTransactionPage — intent acknowledgment gate on both approval pa
     // the summary shows the full intent bytes; acknowledging them is what
     // unlocks approval
     fireEvent.click(screen.getByRole('checkbox'))
-    expect(screen.getByText('Approve')).toBeEnabled()
+    expect(screen.getByTestId('review-send')).toBeEnabled()
 
-    fireEvent.click(screen.getByText('Approve'))
+    fireEvent.click(screen.getByTestId('review-send'))
 
     await waitFor(() =>
       expect(sendPopupResponse).toHaveBeenCalledWith({
@@ -291,10 +290,11 @@ describe('SignTransactionPage — intent acknowledgment gate on both approval pa
     Account.hasPasskey.mockResolvedValue(true)
     renderSignPage(JSON.parse(JSON.stringify(intentRequest)))
 
-    fireEvent.click(screen.getByText('Approve and return to page'))
+    fireEvent.click(screen.getByTestId('review-confirm'))
     // the passkey availability resolves asynchronously — the modal first
     // renders the password branch and switches once hasPasskey settles
-    const confirmWithPasskey = await screen.findByText('Confirm with passkey')
+    await screen.findByText('Confirm with this device')
+    const confirmWithPasskey = screen.getByTestId('review-send')
     expect(confirmWithPasskey).toBeDisabled()
 
     fireEvent.click(confirmWithPasskey)
@@ -310,12 +310,13 @@ describe('SignTransactionPage — intent acknowledgment gate on both approval pa
     Account.hasPasskey.mockResolvedValue(true)
     renderSignPage(JSON.parse(JSON.stringify(intentRequest)))
 
-    fireEvent.click(screen.getByText('Approve and return to page'))
-    const confirmWithPasskey = await screen.findByText('Confirm with passkey')
+    fireEvent.click(screen.getByTestId('review-confirm'))
+    await screen.findByText('Confirm with this device')
+    const confirmWithPasskey = screen.getByTestId('review-send')
     fireEvent.click(screen.getByRole('checkbox'))
     expect(confirmWithPasskey).toBeEnabled()
 
-    fireEvent.click(screen.getByText('Confirm with passkey'))
+    fireEvent.click(screen.getByTestId('review-send'))
 
     await waitFor(() =>
       expect(sendPopupResponse).toHaveBeenCalledWith(
@@ -330,8 +331,8 @@ describe('SignTransactionPage — intent acknowledgment gate on both approval pa
   it('approves an intent-free transaction with no acknowledgment UI', async () => {
     renderSignPage(JSON.parse(JSON.stringify(intentFreeRequest)))
 
-    fireEvent.click(screen.getByText('Approve and return to page'))
-    expect(screen.getByText('Re-enter your Password')).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('review-confirm'))
+    expect(screen.getByTestId('sign-password-sheet')).toBeInTheDocument()
 
     // no intent → no acknowledgment checkbox anywhere in the modal
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
@@ -339,9 +340,9 @@ describe('SignTransactionPage — intent acknowledgment gate on both approval pa
     fireEvent.change(screen.getByPlaceholderText('Enter your password'), {
       target: { value: 'wallet-password' },
     })
-    expect(screen.getByText('Approve')).toBeEnabled()
+    expect(screen.getByTestId('review-send')).toBeEnabled()
 
-    fireEvent.click(screen.getByText('Approve'))
+    fireEvent.click(screen.getByTestId('review-send'))
 
     await waitFor(() =>
       expect(sendPopupResponse).toHaveBeenCalledWith({
@@ -354,5 +355,43 @@ describe('SignTransactionPage — intent acknowledgment gate on both approval pa
     )
     // and the intent-signing sink was never engaged
     expect(SignTxHelpers.getTransactionIntent).not.toHaveBeenCalled()
+  })
+
+  it('refuses an intent on a transaction that fills an order before asking for the password', () => {
+    const request = JSON.parse(JSON.stringify(intentRequest))
+    request.request.data.txData.JSONRepresentation.inputs.push({
+      input: {
+        input_type: 'AccountCommand',
+        command: 'FillOrder',
+        order_id: 'tordr1filled',
+        fill_atoms: '100',
+        destination: 'tmt1qwalletreceiving',
+      },
+    })
+    renderSignPage(request)
+
+    expect(
+      screen.getByText(
+        'An intent cannot be signed with a transaction that fills an order: no key signs that input.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.getByTestId('review-confirm')).toBeDisabled()
+  })
+
+  it('signs the intent with the secret the transaction is signed with', async () => {
+    renderSignPage(JSON.parse(JSON.stringify(intentRequest)))
+
+    fireEvent.click(screen.getByTestId('review-confirm'))
+    fireEvent.change(screen.getByPlaceholderText('Enter your password'), {
+      target: { value: 'wallet-password' },
+    })
+    fireEvent.click(screen.getByRole('checkbox'))
+    fireEvent.click(screen.getByTestId('review-send'))
+
+    await waitFor(() => expect(sendPopupResponse).toHaveBeenCalled())
+    const [intentCall] = SignTxHelpers.getTransactionIntent.mock.calls
+    const [hexCall] = SignTxHelpers.getTransactionHEX.mock.calls
+    expect(intentCall[0].secret).toBe(hexCall[0].secret)
+    expect(intentCall[0].intent).toBe('0xdeadbeefdeadbeefdeadbeefdeadbeef')
   })
 })

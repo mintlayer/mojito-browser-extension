@@ -1,11 +1,12 @@
 import React from 'react'
 import { MemoryRouter, Routes, Route } from 'react-router'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, within } from '@testing-library/react'
 
 const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
 
 jest.mock('@Browser', () => ({
   __esModule: true,
+  Browser: {},
   sendPopupResponse: jest.fn(),
 }))
 
@@ -15,13 +16,14 @@ jest.mock('@Contexts', () => {
   return {
     __esModule: true,
     AccountContext: makeCtx({
+      accountName: 'Main wallet',
       addresses: {
         btcAddresses: {
           btcReceivingAddresses: ['bc1qold'],
           btcChangeAddresses: [],
         },
         mlAddresses: {
-          mlReceivingAddresses: ['mtc1qold'],
+          mlReceivingAddresses: ['mtc1qoldreceivingaddress'],
           mlChangeAddresses: [],
         },
       },
@@ -38,48 +40,66 @@ const request = {
   permissions: ['bitcoin'],
 }
 
-// Both helpers mount the page inside the shipped ErrorBoundary, like the
-// panel and popup do, so a render crash shows up as the "Something went
-// wrong" fallback instead of going unnoticed by the assertions.
-const renderAt = (state) =>
-  render(
-    <MemoryRouter initialEntries={[{ pathname: '/connect', state }]}>
-      <ErrorBoundary>
-        <Routes>
-          <Route
-            path="/connect"
-            element={<ConnectionPage />}
-          />
-        </Routes>
-      </ErrorBoundary>
-    </MemoryRouter>,
-  )
+const page = (state) => (
+  <MemoryRouter initialEntries={[{ pathname: '/connect', state }]}>
+    <ErrorBoundary>
+      <Routes>
+        <Route
+          path="/connect"
+          element={<ConnectionPage />}
+        />
+      </Routes>
+    </ErrorBoundary>
+  </MemoryRouter>
+)
 
-const renderWithAddresses = (addresses, state = { request }) =>
+const renderAt = (state) => render(page(state))
+
+const renderWith = ({
+  addresses,
+  accountName = 'Main wallet',
+  networkType = 'mainnet',
+  unusedAddresses = {},
+  state = { request },
+}) =>
   render(
-    <MemoryRouter initialEntries={[{ pathname: '/connect', state }]}>
-      <AccountContext.Provider value={{ addresses }}>
-        <ErrorBoundary>
-          <Routes>
-            <Route
-              path="/connect"
-              element={<ConnectionPage />}
-            />
-          </Routes>
-        </ErrorBoundary>
-      </AccountContext.Provider>
-    </MemoryRouter>,
+    <AccountContext.Provider value={{ addresses, accountName }}>
+      <SettingsContext.Provider value={{ networkType }}>
+        <MintlayerContext.Provider value={{ unusedAddresses }}>
+          {page(state)}
+        </MintlayerContext.Provider>
+      </SettingsContext.Provider>
+    </AccountContext.Provider>,
   )
 
 // Required after the jest.mock hoisting block.
 // eslint-disable-next-line import/first
 const ConnectionPage = require('./ConnectionPage').default
 // eslint-disable-next-line import/first
-const { AccountContext } = require('@Contexts')
+const {
+  AccountContext,
+  MintlayerContext,
+  SettingsContext,
+} = require('@Contexts')
 // eslint-disable-next-line import/first
 const { sendPopupResponse } = require('@Browser')
 // eslint-disable-next-line import/first
 const { ErrorBoundary } = require('@BasicComponents')
+
+const NEW_STORE = {
+  mlAddresses: {
+    mlReceivingAddresses: ['mtc1qnewreceivingaddress'],
+    mlChangeAddresses: ['mtc1qchange0', 'mtc1qchange1'],
+    mlReceivingPublicKeys: [{ 1: 2 }, { 3: 4 }],
+    mlChangePublicKeys: [{ 5: 6 }, { 7: 8 }],
+  },
+  btcAddresses: {
+    btcReceivingAddresses: [{ bc1qnew: { pubkey: { 1: 2 } } }],
+    btcChangeAddresses: [{ bc1qnewc: { pubkey: { 3: 4 } } }],
+  },
+}
+
+const connectResult = () => sendPopupResponse.mock.calls[0][0].result
 
 describe('ConnectionPage', () => {
   beforeEach(() => {
@@ -88,6 +108,57 @@ describe('ConnectionPage', () => {
 
   afterAll(() => {
     errorSpy.mockRestore()
+  })
+
+  it('names the site, the wallet it would see and what it could do', () => {
+    renderWith({ addresses: NEW_STORE, networkType: 'testnet' })
+
+    const site = screen.getByTestId('connect-site')
+    expect(
+      within(site).getByRole('heading', { name: 'bridge.example' }),
+    ).toBeInTheDocument()
+    expect(within(site).getByText('https://bridge.example')).toBeInTheDocument()
+    expect(
+      screen.getByText('wants to connect to your wallet.'),
+    ).toBeInTheDocument()
+    expect(screen.getByTestId('connect-details')).toHaveTextContent(
+      'WalletMain walletmtc1qne…ress' + 'NetworkMintlayer Testnet',
+    )
+    expect(screen.getByText('It will be able to')).toBeInTheDocument()
+    expect(
+      screen.getByText('See your addresses and their public keys'),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Ask you to sign transactions and messages — nothing is signed without you',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.getByTestId('trust-note')).toHaveTextContent(
+      'Only connect to sites you trust. You can disconnect it in Settings.',
+    )
+  })
+
+  it('names an unknown website as such and a wallet without a name', () => {
+    renderWith({
+      addresses: NEW_STORE,
+      accountName: '',
+      state: { request: { requestId: 'r1' } },
+    })
+
+    const site = screen.getByTestId('connect-site')
+    expect(
+      within(site).getByRole('heading', { name: 'Unknown website' }),
+    ).toBeInTheDocument()
+    expect(within(site).queryByText(/^https?:/)).not.toBeInTheDocument()
+    expect(screen.getByTestId('connect-details')).toHaveTextContent(
+      'WalletYour wallet',
+    )
+    expect(screen.getByTestId('connect-details')).toHaveTextContent(
+      'NetworkMintlayer',
+    )
+
+    fireEvent.click(screen.getByTestId('connect-button'))
+    expect(sendPopupResponse.mock.calls[0][0].origin).toBe('Unknown Website')
   })
 
   it('connects with an old-store addresses blob (no public keys) without crashing', () => {
@@ -102,114 +173,85 @@ describe('ConnectionPage', () => {
     expect(payload.method).toBe('connect')
     expect(payload.requestId).toBe('r1')
     expect(payload.origin).toBe('https://bridge.example')
-
-    expect(payload.result.addressesByChain.mintlayer.receiving).toEqual([
-      'mtc1qold',
-    ])
-    expect(
-      payload.result.addressesByChain.mintlayer.publicKeys.receiving,
-    ).toEqual([])
-    // SECURITY: change addresses/pubkeys are no longer part of a grant.
-    expect(
-      payload.result.addressesByChain.mintlayer.publicKeys,
-    ).not.toHaveProperty('change')
-
-    // Old store kept plain strings for BTC addresses; addresses are passed,
-    // public keys are simply omitted (empty) instead of crashing.
-    expect(payload.result.addressesByChain.bitcoin.receiving).toEqual([
-      'bc1qold',
-    ])
-    expect(payload.result.addressesByChain.bitcoin).not.toHaveProperty('change')
-    expect(
-      payload.result.addressesByChain.bitcoin.publicKeys.receiving,
-    ).toEqual([])
-    expect(
-      payload.result.addressesByChain.bitcoin.publicKeys,
-    ).not.toHaveProperty('change')
+    expect(payload.result.addressesByChain.mintlayer).toEqual({
+      receiving: ['mtc1qoldreceivingaddress'],
+      change: [],
+      publicKeys: { receiving: [], change: [] },
+    })
+    expect(payload.result.addressesByChain.bitcoin).toEqual({
+      receiving: ['bc1qold'],
+      publicKeys: { receiving: [] },
+    })
   })
 
-  it('connects with the new-store shape (object BTC entries and public keys)', () => {
-    const addresses = {
-      mlAddresses: {
-        mlReceivingAddresses: ['mtc1qnew'],
-        mlChangeAddresses: ['mtc1qnewc'],
-        mlReceivingPublicKeys: [{ 1: 2 }, { 3: 4 }],
-        mlChangePublicKeys: [{ 5: 6 }],
-      },
-      btcAddresses: {
-        btcReceivingAddresses: [{ bc1qnew: { pubkey: { 1: 2 } } }],
-        btcChangeAddresses: [{ bc1qnewc: { pubkey: { 3: 4 } } }],
-      },
-    }
-
-    renderWithAddresses(addresses)
-
-    fireEvent.click(screen.getByTestId('connect-button'))
-
-    expect(sendPopupResponse).toHaveBeenCalledTimes(1)
-    const payload = sendPopupResponse.mock.calls[0][0]
-    expect(
-      payload.result.addressesByChain.mintlayer.publicKeys.receiving,
-    ).toEqual(['02', '04'])
-    // SECURITY: change addresses/pubkeys are no longer part of a grant.
-    expect(
-      payload.result.addressesByChain.mintlayer.publicKeys,
-    ).not.toHaveProperty('change')
-    expect(payload.result.addressesByChain.bitcoin.receiving).toEqual([
-      'bc1qnew',
-    ])
-    expect(payload.result.addressesByChain.bitcoin).not.toHaveProperty('change')
-    expect(
-      payload.result.addressesByChain.bitcoin.publicKeys.receiving,
-    ).toEqual(['02'])
-    expect(
-      payload.result.addressesByChain.bitcoin.publicKeys,
-    ).not.toHaveProperty('change')
-  })
-
-  it('omits the bitcoin block when the site never asked for the bitcoin permission', () => {
-    const addresses = {
-      mlAddresses: {
-        mlReceivingAddresses: ['mtc1qnew'],
-        mlChangeAddresses: ['mtc1qnewc'],
-        mlReceivingPublicKeys: [{ 1: 2 }],
-        mlChangePublicKeys: [{ 5: 6 }],
-      },
-      btcAddresses: {
-        btcReceivingAddresses: [{ bc1qnew: { pubkey: { 1: 2 } } }],
-        btcChangeAddresses: [{ bc1qnewc: { pubkey: { 3: 4 } } }],
-      },
-    }
-
-    // no 'bitcoin' entry in the requested permissions
-    renderWithAddresses(addresses, {
-      request: {
-        origin: 'https://bridge.example',
-        requestId: 'r1',
-        permissions: [],
-      },
+  it('hands the site both branches, the next change address first', () => {
+    renderWith({
+      addresses: NEW_STORE,
+      unusedAddresses: { change: 'mtc1qchange1' },
     })
 
     fireEvent.click(screen.getByTestId('connect-button'))
 
-    const payload = sendPopupResponse.mock.calls[0][0]
-    // the wallet must not silently hand out bitcoin addresses/keys
-    expect(payload.result.addressesByChain.bitcoin).toBeUndefined()
-    expect(payload.result.address.mainnet.receiving).toEqual(['mtc1qnew'])
+    const result = connectResult()
+    expect(result.connected).toBe(true)
+    expect(result.network).toBe('mainnet')
+    expect(typeof result.timestamp).toBe('number')
+    expect(result.address).toEqual({
+      mainnet: {
+        receiving: ['mtc1qnewreceivingaddress'],
+        change: ['mtc1qchange1', 'mtc1qchange0'],
+      },
+    })
+    expect(result.addressesByChain.mintlayer).toEqual({
+      receiving: ['mtc1qnewreceivingaddress'],
+      change: ['mtc1qchange1', 'mtc1qchange0'],
+      publicKeys: { receiving: ['02', '04'], change: ['08', '06'] },
+    })
+    expect(result.addressesByChain.bitcoin).toEqual({
+      receiving: ['bc1qnew'],
+      publicKeys: { receiving: ['02'] },
+    })
+  })
+
+  it('omits the bitcoin block when the site never asked for the bitcoin permission', () => {
+    renderWith({
+      addresses: NEW_STORE,
+      state: {
+        request: {
+          origin: 'https://bridge.example',
+          requestId: 'r1',
+          permissions: [],
+        },
+      },
+    })
+
+    expect(screen.queryByTestId('bitcoin-data')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('connect-button'))
+
+    expect(connectResult().addressesByChain.bitcoin).toBeUndefined()
+    expect(connectResult().address.mainnet.receiving).toEqual([
+      'mtc1qnewreceivingaddress',
+    ])
   })
 
   it('omits the bitcoin block when no BTC address data exists', () => {
-    const addresses = {
-      mlAddresses: { mlReceivingAddresses: ['mtc1qonlyml'] },
-    }
-
-    renderWithAddresses(addresses)
+    renderWith({
+      addresses: { mlAddresses: { mlReceivingAddresses: ['mtc1qonlyml'] } },
+    })
 
     fireEvent.click(screen.getByTestId('connect-button'))
 
     expect(sendPopupResponse).toHaveBeenCalledTimes(1)
-    const payload = sendPopupResponse.mock.calls[0][0]
-    expect(payload.result.addressesByChain.bitcoin).toBeUndefined()
+    expect(connectResult().addressesByChain.bitcoin).toBeUndefined()
+  })
+
+  it('connects on submit too', () => {
+    renderWith({ addresses: NEW_STORE })
+
+    fireEvent.submit(screen.getByTestId('connect-button').closest('form'))
+
+    expect(sendPopupResponse).toHaveBeenCalledTimes(1)
+    expect(connectResult().connected).toBe(true)
   })
 
   it('rejects with a null result', () => {
@@ -227,21 +269,31 @@ describe('ConnectionPage', () => {
     )
   })
 
-  it('warns, disables Connect and does not respond when wallet data is incomplete', () => {
-    renderWithAddresses(null)
+  it.each([
+    ['no addresses', null],
+    ['no receiving addresses', { mlAddresses: { mlReceivingAddresses: [] } }],
+    ['a broken address list', { mlAddresses: { mlReceivingAddresses: 'x' } }],
+  ])(
+    'warns, disables Connect and does not respond with %s',
+    (_case, addresses) => {
+      renderWith({ addresses })
 
-    expect(screen.getByTestId('incomplete-data-warning')).toBeInTheDocument()
-    expect(screen.getByTestId('connect-button')).toBeDisabled()
+      expect(screen.getByTestId('incomplete-data-warning')).toBeInTheDocument()
+      expect(screen.getByTestId('connect-button')).toBeDisabled()
+      expect(screen.getByTestId('connect-details')).toHaveTextContent(
+        'WalletMain walletNetwork',
+      )
 
-    fireEvent.click(screen.getByTestId('connect-button'))
-    expect(sendPopupResponse).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByTestId('connect-button'))
+      fireEvent.submit(screen.getByTestId('connect-button').closest('form'))
+      expect(sendPopupResponse).not.toHaveBeenCalled()
 
-    // Reject stays available so the dApp always gets an answer.
-    fireEvent.click(screen.getByTestId('reject-button'))
-    expect(sendPopupResponse).toHaveBeenCalledWith(
-      expect.objectContaining({ result: null }),
-    )
-  })
+      fireEvent.click(screen.getByTestId('reject-button'))
+      expect(sendPopupResponse).toHaveBeenCalledWith(
+        expect.objectContaining({ result: null }),
+      )
+    },
+  )
 
   // `permissions` is dApp-supplied: a value that is not an array is read
   // as "no permissions asked", so the approval still renders and stays
@@ -253,18 +305,14 @@ describe('ConnectionPage', () => {
   ])(
     'renders an answerable approval when permissions is %s',
     (_shape, permissions) => {
-      const addresses = {
-        mlAddresses: { mlReceivingAddresses: ['mtc1qnew'] },
-      }
-
-      renderWithAddresses(addresses, {
-        request: { ...request, permissions },
+      renderWith({
+        addresses: { mlAddresses: { mlReceivingAddresses: ['mtc1qnew'] } },
+        state: { request: { ...request, permissions } },
       })
 
       expect(screen.queryByTestId('error-boundary')).not.toBeInTheDocument()
       expect(screen.getByTestId('reject-button')).toBeInTheDocument()
       expect(screen.getByTestId('connect-button')).toBeInTheDocument()
-      // no 'bitcoin' entry was asked for: no Bitcoin data toggle
       expect(screen.queryByRole('switch')).not.toBeInTheDocument()
       expect(screen.queryByText('Provide Bitcoin data')).not.toBeInTheDocument()
 
@@ -279,9 +327,7 @@ describe('ConnectionPage', () => {
     },
   )
 
-  // The 'bitcoin' permission only OFFERS the toggle: the user's own choice
-  // on it is what decides whether Bitcoin addresses and keys are shared.
-  describe('Bitcoin data toggle', () => {
+  describe('Bitcoin data switch', () => {
     const addresses = {
       mlAddresses: { mlReceivingAddresses: ['mtc1qnew'] },
       btcAddresses: {
@@ -290,25 +336,25 @@ describe('ConnectionPage', () => {
       },
     }
 
-    const connectResult = () => sendPopupResponse.mock.calls[0][0].result
-
-    it('shows the toggle and shares Bitcoin data while it is left on', () => {
-      renderWithAddresses(addresses)
+    it('shows the switch and shares Bitcoin data while it is left on', () => {
+      renderWith({ addresses })
 
       expect(screen.queryByTestId('error-boundary')).not.toBeInTheDocument()
       expect(screen.getByText('Provide Bitcoin data')).toBeInTheDocument()
-      expect(screen.getByRole('switch')).toBeChecked()
+      expect(
+        screen.getByRole('switch', { name: 'Provide Bitcoin data' }),
+      ).toBeChecked()
 
       fireEvent.click(screen.getByTestId('connect-button'))
 
       expect(sendPopupResponse).toHaveBeenCalledTimes(1)
-      const { addressesByChain } = connectResult()
-      expect(addressesByChain).toHaveProperty('bitcoin')
-      expect(addressesByChain.bitcoin.receiving).toEqual(['bc1qnew'])
+      expect(connectResult().addressesByChain.bitcoin.receiving).toEqual([
+        'bc1qnew',
+      ])
     })
 
     it('shares no Bitcoin data once the user switches it off', () => {
-      renderWithAddresses(addresses)
+      renderWith({ addresses })
 
       fireEvent.click(screen.getByRole('switch'))
       expect(screen.getByRole('switch')).not.toBeChecked()
@@ -318,7 +364,6 @@ describe('ConnectionPage', () => {
       expect(sendPopupResponse).toHaveBeenCalledTimes(1)
       const { addressesByChain } = connectResult()
       expect(addressesByChain).not.toHaveProperty('bitcoin')
-      // the Mintlayer data does not depend on the toggle
       expect(addressesByChain.mintlayer.receiving).toEqual(['mtc1qnew'])
     })
   })

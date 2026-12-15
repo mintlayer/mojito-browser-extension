@@ -5,8 +5,6 @@ const EXCHANGE_RATES_SERVER_URL = EnvVars.EXCHANGE_RATES_SERVER
 const EXCHANGE_RATES_SERVER_ENDPOINTS = {
   GET_RATE: '/getCurrentRate/:crypto/:fiat',
   GET_OLD_RATE: '/getOneDayAgoRate/:crypto/:fiat',
-  GET_HIST: '/getOneDayAgoHist/:crypto/:fiat',
-  GET_THIRTY_DAYS_HIST: '/getThirtyDaysHist/:crypto/:fiat',
 }
 
 const REQUEST_TIMEOUT_MS = 10000
@@ -42,20 +40,4 @@ const getOneDayAgoRate = (crypto, fiat) =>
     ).replace(':fiat', encodeURIComponent(fiat)),
   )
 
-const getOneDayAgoHist = (crypto, fiat) =>
-  requestExchangeRates(
-    EXCHANGE_RATES_SERVER_ENDPOINTS.GET_HIST.replace(
-      ':crypto',
-      encodeURIComponent(crypto),
-    ).replace(':fiat', encodeURIComponent(fiat)),
-  )
-
-const getThirtyDaysHist = (crypto, fiat) =>
-  requestExchangeRates(
-    EXCHANGE_RATES_SERVER_ENDPOINTS.GET_THIRTY_DAYS_HIST.replace(
-      ':crypto',
-      encodeURIComponent(crypto),
-    ).replace(':fiat', encodeURIComponent(fiat)),
-  )
-
-export { getRate, getOneDayAgoRate, getOneDayAgoHist, getThirtyDaysHist }
+export { getRate, getOneDayAgoRate }

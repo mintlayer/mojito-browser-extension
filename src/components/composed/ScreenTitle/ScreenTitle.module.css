@@ -1,0 +1,15 @@
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.title {
+  min-width: 0;
+  font: var(--mo-text-screen-title);
+  color: var(--mo-ink-900);
+  text-align: center;
+  overflow-wrap: anywhere;
+}

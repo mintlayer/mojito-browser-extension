@@ -1,7 +1,7 @@
 * {
   box-sizing: border-box;
   color: var(--be-text-1);
-  font-family: 'Montserrat', sans-serif;
+  font-family: inherit;
   font-size: var(--default-font-size);
   margin: 0;
   padding: 0;
@@ -16,23 +16,17 @@
 }
 
 html {
-  background:
-    radial-gradient(
-      120% 60% at 50% -10%,
-      oklch(0.82 0.16 70 / 0.16) 0%,
-      transparent 60%
-    ),
-    radial-gradient(
-      80% 50% at 100% 100%,
-      oklch(0.74 0.16 290 / 0.1) 0%,
-      transparent 60%
-    ),
-    radial-gradient(
-      80% 50% at 0% 100%,
-      oklch(0.82 0.12 195 / 0.08) 0%,
-      transparent 60%
-    ),
-    var(--be-bg-0);
+  background: var(--be-bg-0);
+  font-family: var(--mo-font-body);
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-family: var(--mo-font-display);
 }
 
 body {
@@ -42,8 +36,7 @@ body {
   width: 100%;
   /* No min-width: Chrome's side panel can be narrower than 400px and the
      global `overflow: hidden` would clip the right edge with no scrollbar. */
-  background: var(--be-bg-0);
-  --page-content-height: auto;
+  background: var(--be-canvas);
 }
 
 /* Chrome autofill repaints inputs with its own light background while the
@@ -64,20 +57,36 @@ textarea:-webkit-autofill:focus {
 /* Raw (non-component) text inputs and selects would otherwise get the UA
    stylesheet's white background in light color-scheme. Checkboxes, radios,
    file and button inputs keep their native rendering. */
-input:not([type='checkbox']):not([type='radio']):not([type='button']):not(
-    [type='submit']
-  ):not([type='file']),
-select {
+:where(
+  input:not([type='checkbox']):not([type='radio']):not([type='button']):not(
+      [type='submit']
+    ):not([type='file']),
+  select
+) {
   background: var(--be-bg-2);
   color: var(--be-text-0);
 }
 
+html.extended-view {
+  @media screen and (min-width: 901px) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 100vh;
+    padding: var(--space-4xl);
+    background: var(--be-bg-2);
+  }
+}
+
 html.extended-view body {
   @media screen and (min-width: 901px) {
-    height: auto;
-    border-radius: 21px;
-    width: 112vh;
-    --page-content-height: 93%;
+    position: relative;
+    max-width: var(--app-max-width);
+    height: 100%;
+    max-height: var(--app-max-height);
+    border: 1px solid var(--be-line);
+    border-radius: var(--mo-radius-lg);
+    box-shadow: 0 24px 60px rgba(6, 12, 20, 0.08);
   }
 }
 
@@ -106,14 +115,6 @@ html.extended-view body {
   height: auto;
   min-height: 0;
   overflow-y: auto;
-}
-
-html.extended-view .App {
-  @media screen and (min-width: 901px) {
-    flex: none;
-    height: 93%;
-    overflow-y: hidden;
-  }
 }
 
 .center-text {

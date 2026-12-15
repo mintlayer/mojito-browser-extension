@@ -27,16 +27,16 @@ jobs:
         run: npm ci
       - name: ESLint
         run: npm run lint
+      - name: Typecheck
+        run: npm run typecheck
       - name: Prettier
         run: npm run pretty-quick-check-branch
       - name: Test
         run: npm test -- --watchAll=false
       - name: Build
         run: npm run build --if-present
-      # fails when a runtime-referenced page (popup.html etc.) dropped out of
-      # the build — the WXT migration silently lost popup.html that way
-      - name: Check build output
-        run: npm run check:build-output
+      - name: Build (Firefox)
+        run: npm run build:firefox
       # Run E2E tests with Playwright
       # - name: Install Playwright Browsers
       #   run: npx playwright install --with-deps

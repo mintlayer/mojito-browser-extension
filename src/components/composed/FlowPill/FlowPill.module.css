@@ -1,0 +1,30 @@
+.pill {
+  display: inline-flex;
+  align-self: center;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  margin-top: 12px;
+  padding: 7px 14px;
+  border: 1px solid var(--mo-pill-border);
+  border-radius: var(--mo-radius-pill);
+  background: var(--mo-accent-soft);
+  font: var(--mo-text-mono-pill);
+  color: var(--mo-accent);
+}
+
+.label,
+.value {
+  font: inherit;
+  color: inherit;
+}
+
+.label {
+  text-transform: uppercase;
+  opacity: 0.75;
+}
+
+.value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

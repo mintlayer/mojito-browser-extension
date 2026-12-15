@@ -13,25 +13,31 @@ beforeEach(async ({ page: newPage }) => {
 
 test('Create BTC transaction', async () => {
   test.setTimeout(300000)
-  // Dashboard → Bitcoin asset page → Send form (current UI navigation)
-  await page.getByText('Bitcoin (BTC)').click()
-  await page.getByRole('button', { name: 'Send' }).click()
-  await expect(page.getByText('Recipient address')).toBeVisible()
+  await page.getByTestId('crypto-item').filter({ hasText: 'Bitcoin' }).click()
+  await page.getByTestId('asset-send').click()
 
-  await page.locator('input#address').fill(receiverData.BTC_RECEIVING_ADDRESS)
-  await page.fill('input[placeholder="0"]', '0.00000001')
+  await expect(page.getByRole('heading', { name: 'Send' })).toBeVisible()
+  await expect(page.getByTestId('asset-picker')).toContainText('Bitcoin')
+  await page
+    .getByTestId('send-recipient')
+    .fill(receiverData.BTC_RECEIVING_ADDRESS)
+  await page.getByTestId('step-continue').click()
 
-  await page.getByRole('button', { name: 'Fast' }).click()
-  await page.waitForTimeout(2000)
-  await page.getByRole('button', { name: 'Send' }).click({ timeout: 30000 })
+  await expect(page.getByRole('heading', { name: 'Amount' })).toBeVisible()
+  await page.getByTestId('send-amount').fill('0.00000001')
+  await page.getByRole('button', { name: /^Fast/ }).click()
+  await expect(page.getByTestId('send-fee')).toContainText('BTC', {
+    timeout: 30000,
+  })
+  await page.getByTestId('step-continue').click()
 
-  await expect(page.getByText('Confirm Transaction')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Review' })).toBeVisible({
+    timeout: 30000,
+  })
   await expect(page.getByText(receiverData.BTC_RECEIVING_ADDRESS)).toBeVisible()
   await expect(page.getByText('Network fee')).toBeVisible()
 
-  await page.getByRole('button', { name: 'Confirm' }).click()
-
-  await expect(page.getByText('Enter your password')).toBeVisible()
+  await page.getByTestId('review-confirm').click()
   await page.fill(
     'input[placeholder="Enter your password"]',
     receiverData.WALLET_PASSWORD,
@@ -46,9 +52,10 @@ test('Create BTC transaction', async () => {
     })
   })
 
-  await page.getByRole('button', { name: 'Submit' }).click()
+  await page.getByTestId('review-send').click()
 
-  await expect(page.getByText('Your transaction was sent.')).toBeVisible({
+  await expect(page.getByTestId('sent-screen')).toBeVisible({
     timeout: 30000,
   })
+  await expect(page.getByTestId('sent-txid')).toContainText('TX a6a3d2')
 })

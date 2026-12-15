@@ -13,8 +13,6 @@
     "noEmit": true,
     "isolatedModules": true,
     "resolveJsonModule": true,
-    "ignoreDeprecations": "6.0",
-    "baseUrl": ".",
     "paths": {
       "@BasicComponents": ["./src/components/basic/index.js"],
       "@ComposedComponents": ["./src/components/composed/index.js"],
@@ -33,9 +31,10 @@
       "@TestData": ["./src/utils/TestData/index.js"],
       "@Storage": ["./src/services/Storage/index.js"],
       "@Browser": ["./src/services/Browser/index.js"],
-      "@Version": ["./src/version/version.js"]
+      "@Version": ["./src/version/version.js"],
+      "src/*": ["./src/*"]
     }
   },
-  "include": ["src"],
+  "include": ["src", "wxt.config.ts"],
   "exclude": ["node_modules", "build"]
 }

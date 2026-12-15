@@ -1,0 +1,119 @@
+.pageWrapper {
+  padding: 0;
+  background: var(--mo-surface);
+}
+
+.page {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  width: 100%;
+  max-width: var(--page-max-width);
+  height: 100%;
+  margin: 0 auto;
+  padding: 24px 24px 0;
+}
+
+.content {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.content > * {
+  flex-shrink: 0;
+}
+
+.lead {
+  margin: -6px 0 0;
+  font: var(--mo-text-row-caption);
+  color: var(--mo-ink-500);
+}
+
+.mockSelector {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  opacity: 0.3;
+}
+
+.mockSelector:hover {
+  opacity: 1;
+}
+
+.mockSelector div {
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--mo-ink-50);
+  font: var(--mo-text-row-caption);
+  color: var(--mo-ink-900);
+  cursor: pointer;
+}
+
+.footer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 0 30px;
+}
+
+.action.action {
+  width: 100%;
+}
+
+.sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.fieldLabel {
+  font: var(--mo-text-mono-caption);
+  letter-spacing: var(--mo-tracking-mono-caption);
+  text-transform: var(--mo-case-mono-caption);
+  color: var(--mo-ink-400);
+}
+
+.fieldError,
+.error {
+  margin: 0;
+  font: var(--mo-text-field-error);
+  color: var(--mo-danger);
+}
+
+.ack {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  font: var(--mo-text-row-caption);
+  color: var(--mo-ink-900);
+  cursor: pointer;
+}
+
+.ack span {
+  font: inherit;
+  color: inherit;
+}
+
+.ack input {
+  flex-shrink: 0;
+  margin-top: 2px;
+  accent-color: var(--mo-accent);
+}
+
+.modalButtons {
+  display: flex;
+  gap: 9px;
+  width: 100%;
+  margin-top: 4px;
+}

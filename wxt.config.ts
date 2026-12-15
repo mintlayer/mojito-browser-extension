@@ -1,13 +1,12 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { defineConfig } from 'wxt'
-import { transformWithOxc } from 'vite'
+import { transformWithOxc, type ViteDevServer } from 'vite'
 import svgr from '@svgr/core'
 import esbuild from 'esbuild'
 import react from '@vitejs/plugin-react'
 import { nodePolyfills } from 'vite-plugin-node-polyfills'
 import { buildManifest } from './src/manifest/manifest.js'
-import { isServicesAppKey } from './src/services/API/Mintlayer/ServicesApi.js'
 
 // package.json version → manifest version (npm does not always set
 // npm_package_version when the CLI is invoked through npx).
@@ -18,7 +17,7 @@ const pkgVersion = (): string => {
   return pkg.version
 }
 
-// Path aliases — mirrors jsconfig.json.
+// Path aliases — mirrors tsconfig.json.
 const aliases = {
   '@BasicComponents': path.resolve(__dirname, 'src/components/basic/index.js'),
   '@ComposedComponents': path.resolve(
@@ -47,12 +46,8 @@ const aliases = {
   '@TestData': path.resolve(__dirname, 'src/utils/TestData/index.js'),
   '@Storage': path.resolve(__dirname, 'src/services/Storage/index.js'),
   '@Version': path.resolve(__dirname, 'src/version/version.js'),
+  src: path.resolve(__dirname, 'src'),
 }
-
-const viteAlias = Object.entries(aliases).map(([find, replacement]) => ({
-  find,
-  replacement,
-}))
 
 /**
  * Environment variables.
@@ -66,7 +61,6 @@ const envFiles: Record<string, string> = {
   development: '.env',
   staging: '.env.staging',
   production: '.env.production',
-  'babbage-operator': '.env.production',
 }
 
 const envDefine = (mode: string): Record<string, string> => {
@@ -91,24 +85,6 @@ const envDefine = (mode: string): Record<string, string> => {
       acc[key] = value
       return acc
     }, {})
-  // Only public, bundled extension-tier credentials belong in an extension.
-  // Other Services API keys must never be copied into the browser build.
-  for (const name of [
-    'MAINNET_MINTLAYER_SERVICES_APP_KEY',
-    'TESTNET_MINTLAYER_SERVICES_APP_KEY',
-  ]) {
-    const key = process.env[name] ?? parsed[name] ?? ''
-    if (key && !isServicesAppKey(key))
-      throw new Error(`${name} must be a public extension app key`)
-    parsed[name] = key
-  }
-  // Do not ship a partial Babbage migration. Missing reads must gain verified
-  // same-chain compatibility before a build may activate Testnet Services.
-  if (parsed.TESTNET_MINTLAYER_SERVICES_APP_KEY) {
-    throw new Error(
-      'Testnet Services API activation is blocked pending wallet read parity',
-    )
-  }
   return Object.fromEntries(
     Object.entries(parsed).map(([key, value]) => [
       `process.env.${key}`,
@@ -181,6 +157,57 @@ const jsxInJs = (): any => ({
   },
 })
 
+const devProcessEnv = (values: Record<string, string>): any => {
+  let defines = values
+  return {
+    name: 'mojito:dev-process-env',
+    apply: 'serve',
+    enforce: 'pre',
+    configResolved(config: { mode: string }) {
+      defines = {
+        'process.env.NODE_ENV': JSON.stringify(
+          process.env.NODE_ENV || config.mode,
+        ),
+        ...values,
+      }
+    },
+    transform(code: string, id: string) {
+      const [file] = id.split('?')
+      if (file.includes('node_modules') || !/\.[cm]?[jt]sx?$/.test(file)) return
+      if (!code.includes('process.env.')) return
+      return {
+        code: code.replace(
+          /\bprocess\.env\.[A-Za-z_$][\w$]*/g,
+          (match) => defines[match] ?? match,
+        ),
+        map: null,
+      }
+    },
+  }
+}
+
+const DEV_APP_PAGE = '/src/entrypoints/index.html'
+
+const devAppInTab = (): any => ({
+  name: 'mojito:dev-app-in-tab',
+  apply: 'serve',
+  configureServer(server: ViteDevServer) {
+    server.middlewares.use((req, res, next) => {
+      if (req.url !== '/') return next()
+      res.statusCode = 302
+      res.setHeader('Location', DEV_APP_PAGE)
+      res.end()
+    })
+    if (!process.env.MOJITO_OPEN_TAB) return
+    const state = globalThis as { mojitoDevTabOpened?: boolean }
+    server.httpServer?.once('listening', () => {
+      if (state.mojitoDevTabOpened) return
+      state.mojitoDevTabOpened = true
+      server.openBrowser()
+    })
+  },
+})
+
 export default defineConfig({
   srcDir: 'src',
   // No auto-imports: the codebase stays explicit.
@@ -192,13 +219,14 @@ export default defineConfig({
     buildManifest({
       browser: env.browser,
       version: process.env.npm_package_version ?? pkgVersion(),
-      operatorPreview:
-        env.browser === 'chrome' && env.mode === 'babbage-operator',
+      dev: env.command === 'serve',
     }),
-  aliases,
+  alias: aliases,
   vite: (env) => ({
     plugins: [
       react(),
+      devAppInTab(),
+      devProcessEnv(envDefine(env.mode)),
       jsxInJs(),
       svgrReactComponent(),
       nodePolyfills({
@@ -213,9 +241,6 @@ export default defineConfig({
       // The page-world bundle (mojito.js) must not carry package.json
       // metadata (name/scripts/dependency list) just to read the version.
       __APP_VERSION__: JSON.stringify(pkgVersion()),
-      __BABBAGE_OPERATOR_BUILD__: JSON.stringify(
-        env.browser === 'chrome' && env.mode === 'babbage-operator',
-      ),
     },
     // Worker bundles run through their own plugin pipeline.
     worker: {
@@ -223,8 +248,13 @@ export default defineConfig({
       plugins: () => [jsxInJs(), svgrReactComponent()],
     },
     resolve: {
-      alias: viteAlias,
       extensions: ['.ts', '.tsx', '.js', '.jsx', '.json', '.mjs', '.wasm'],
+    },
+    optimizeDeps: {
+      entries: ['src/entrypoints/*.html'],
+      rolldownOptions: {
+        moduleTypes: { '.js': 'jsx' },
+      },
     },
     build: {
       // No source maps in production: shipping full unminified sources with

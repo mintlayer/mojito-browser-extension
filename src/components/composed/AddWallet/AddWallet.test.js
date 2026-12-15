@@ -1,7 +1,19 @@
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { AccountContext } from '@Contexts'
+import { Account, AccountHelpers } from '@Entities'
 import AddWallet from './AddWallet'
 import { BrowserRouter } from 'react-router'
+
+jest.mock('@Entities', () => ({
+  Account: {
+    unlockAccount: jest.fn(),
+    getAccount: jest.fn(),
+    updateAccount: jest.fn(),
+  },
+  AccountHelpers: { getEncryptedPrivateKeys: jest.fn() },
+}))
+
+const PHRASE = `${'abandon '.repeat(11)}about`
 
 describe('AddWallet', () => {
   const mockContext = {
@@ -33,26 +45,39 @@ describe('AddWallet', () => {
     v7_partialHydration: true,
   }
 
-  test('renders without crashing', () => {
+  const renderAddWallet = (props = mockPropsEmpty) =>
     render(
       <AccountContext.Provider value={mockContext}>
         <BrowserRouter future={memoryRouterFeature}>
-          <AddWallet {...mockPropsEmpty} />
+          <AddWallet {...props} />
         </BrowserRouter>
       </AccountContext.Provider>,
     )
+
+  const wordFields = () => screen.getAllByTestId('seed-word-input')
+
+  const openPhraseStep = (props) => {
+    renderAddWallet(props)
+    fireEvent.click(screen.getByText('Next'))
+  }
+
+  beforeEach(() => {
+    jest.spyOn(console, 'error').mockImplementation(() => {})
+  })
+
+  afterEach(() => {
+    jest.clearAllMocks()
+    console.error.mockRestore()
+  })
+
+  test('renders without crashing', () => {
+    renderAddWallet()
 
     expect(screen.getByText('Next')).toBeInTheDocument()
   })
 
   test('renders description paragraphs when step is 1', () => {
-    render(
-      <AccountContext.Provider value={mockContext}>
-        <BrowserRouter future={memoryRouterFeature}>
-          <AddWallet {...mockPropsEmpty} />
-        </BrowserRouter>
-      </AccountContext.Provider>,
-    )
+    renderAddWallet()
 
     const descriptionParagraphs = screen.getAllByTestId('description-paragraph')
 
@@ -62,43 +87,124 @@ describe('AddWallet', () => {
     })
   })
 
-  test('renders InputList when step is 2', () => {
-    render(
-      <AccountContext.Provider value={mockContext}>
-        <BrowserRouter future={memoryRouterFeature}>
-          <AddWallet {...mockPropsEmpty} />
-        </BrowserRouter>
-      </AccountContext.Provider>,
+  test('asks for the twelve words of the phrase on the second step', () => {
+    openPhraseStep()
+
+    expect(
+      screen.queryByText(
+        'In order to add the wallet, we will ask you to enter your Seed Phrase and password again.',
+      ),
+    ).not.toBeInTheDocument()
+    expect(screen.getByTestId('seed-input-grid')).toBeInTheDocument()
+    expect(wordFields()).toHaveLength(12)
+
+    fireEvent.change(wordFields()[2], { target: { value: ' Zoo ' } })
+
+    expect(wordFields()[2]).toHaveValue('Zoo')
+    expect(wordFields()[1]).toHaveValue('')
+  })
+
+  test('spreads a pasted phrase over the fields from the one it lands in', () => {
+    openPhraseStep()
+
+    fireEvent.change(wordFields()[10], {
+      target: { value: 'Legal  WINNER thank' },
+    })
+
+    expect(wordFields().map((field) => field.value)).toEqual([
+      ...Array(10).fill(''),
+      'legal',
+      'winner',
+    ])
+  })
+
+  test('marks the words it does not know until they are typed again', () => {
+    openPhraseStep()
+    fireEvent.change(wordFields()[0], { target: { value: PHRASE } })
+    fireEvent.change(wordFields()[3], { target: { value: 'notaword' } })
+
+    fireEvent.click(screen.getByText('Next'))
+
+    expect(wordFields()[3]).toHaveAttribute('aria-invalid', 'true')
+    expect(wordFields()[2]).not.toHaveAttribute('aria-invalid')
+    expect(screen.getByText('Check the highlighted words.')).toBeInTheDocument()
+    expect(screen.getByTestId('seed-input-grid')).toBeInTheDocument()
+
+    fireEvent.change(wordFields()[3], { target: { value: 'abandon' } })
+
+    expect(wordFields()[3]).not.toHaveAttribute('aria-invalid')
+    expect(
+      screen.queryByText('Check the highlighted words.'),
+    ).not.toBeInTheDocument()
+  })
+
+  test('turns down a phrase whose checksum does not match', () => {
+    openPhraseStep()
+    fireEvent.change(wordFields()[0], {
+      target: { value: 'abandon '.repeat(12) },
+    })
+
+    fireEvent.click(screen.getByText('Next'))
+
+    expect(
+      screen.getByText('That is not a valid recovery phrase.'),
+    ).toBeInTheDocument()
+    wordFields().forEach((field) =>
+      expect(field).not.toHaveAttribute('aria-invalid'),
     )
-    const submitButton = screen.getByText('Next')
-    fireEvent.click(submitButton)
-    const inputList = screen.getByTestId('inputs-list')
-    expect(inputList).toBeInTheDocument()
+  })
 
-    const fields = screen.getAllByTestId('inputs-list-item')
-    expect(fields.length).toBe(12)
-
-    const inputs = screen.getAllByTestId('input')
-    expect(inputs.length).toBe(12)
-
-    inputs.forEach((input) => {
-      fireEvent.change(input, { target: { value: 'test' } })
+  test('adds the Mintlayer wallet with the keys of the phrase typed in', async () => {
+    const keys = {
+      encryptedMlTestnetPrivateKey: 'tk',
+      encryptedMlMainnetPrivateKey: 'mk',
+      mlTestnetPrivKeyIv: 'tiv',
+      mlMainnetPrivKeyIv: 'miv',
+      mlTestnetPrivKeyTag: 'ttag',
+      mlMainnetPrivKeyTag: 'mtag',
+    }
+    Account.unlockAccount.mockResolvedValue({ addresses: 'a', name: 'Main' })
+    Account.getAccount.mockResolvedValue({ walletsToCreate: ['btc'] })
+    Account.updateAccount.mockResolvedValue(true)
+    AccountHelpers.getEncryptedPrivateKeys.mockResolvedValue(keys)
+    openPhraseStep({
+      ...mockPropsEmpty,
+      account: { seed: {}, salt: 'salt', iv: {}, tag: {} },
+      walletType: { value: 'ml' },
+    })
+    fireEvent.change(wordFields()[0], {
+      target: { value: PHRASE.toUpperCase() },
     })
 
-    inputs.forEach((input) => {
-      expect(input.value).toBe('test')
-      expect(input).toHaveClass('valid')
+    fireEvent.click(screen.getByText('Next'))
+    fireEvent.change(screen.getByTestId('input'), {
+      target: { value: 'secret' },
     })
+    fireEvent.click(screen.getByText('Add Wallet'))
+
+    await waitFor(() =>
+      expect(mockPropsEmpty.setOpenConnectConfirmation).toHaveBeenCalledWith(
+        false,
+      ),
+    )
+    expect(AccountHelpers.getEncryptedPrivateKeys).toHaveBeenCalledWith(
+      'secret',
+      'salt',
+      PHRASE,
+    )
+    expect(Account.updateAccount).toHaveBeenCalledWith(
+      'test-account-id',
+      expect.objectContaining({ walletsToCreate: ['btc', 'ml'] }),
+    )
+    expect(mockContext.setWalletInfo).toHaveBeenCalledWith(
+      'a',
+      'test-account-id',
+      'Main',
+    )
   })
 
   test('renders password field and submit button when step is 3', async () => {
-    render(
-      <AccountContext.Provider value={mockContext}>
-        <BrowserRouter future={memoryRouterFeature}>
-          <AddWallet {...mockProps} />
-        </BrowserRouter>
-      </AccountContext.Provider>,
-    )
+    renderAddWallet(mockProps)
 
     const label = screen.getByTestId('label')
     const passwordField = screen.getByTestId('input')
@@ -111,27 +217,5 @@ describe('AddWallet', () => {
     const submitButton = screen.getByTestId('button')
     expect(submitButton).toBeInTheDocument()
     expect(submitButton).toHaveTextContent('Add Wallet')
-  })
-
-  test('changes step on submit button click', () => {
-    render(
-      <AccountContext.Provider value={mockContext}>
-        <BrowserRouter future={memoryRouterFeature}>
-          <AddWallet {...mockPropsEmpty} />
-        </BrowserRouter>
-      </AccountContext.Provider>,
-    )
-
-    expect(screen.getAllByTestId('description-paragraph')).toHaveLength(2)
-
-    const submitButton = screen.getByText('Next')
-    fireEvent.click(submitButton)
-
-    expect(
-      screen.queryByText(
-        'In order to add the wallet, we will ask you to enter your Seed Phrase and password again.',
-      ),
-    ).not.toBeInTheDocument()
-    expect(screen.getByTestId('inputs-list')).toBeInTheDocument()
   })
 })

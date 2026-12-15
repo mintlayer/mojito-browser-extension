@@ -10,19 +10,11 @@ import loadAccountSubRoutines from './loadWorkers'
 import NetworkTypeEntity from '../NetworkType/NetworkType'
 import { CURRENT_ENCRYPTION_VERSION } from '../../Crypto/Cipher/Cipher'
 import * as Passkey from '../../Crypto/Passkey/Passkey'
-import { validateMnemonic } from 'bip39'
 
 const getAccountVersion = (account) => account.encryptionVersion || 1
 
 const saveAccount = async (data) => {
-  const {
-    name,
-    password,
-    mnemonic,
-    walletType,
-    walletsToCreate,
-    recoveryPhraseVerified = false,
-  } = data
+  const { name, password, mnemonic, walletType, walletsToCreate } = data
   const {
     salt,
     encryptedMlTestnetPrivateKey,
@@ -49,10 +41,6 @@ const saveAccount = async (data) => {
     },
     walletType,
     walletsToCreate,
-    // This marker records only that the creation flow completed its phrase
-    // confirmation. Restore flows remain unverified; entering a phrase proves
-    // access, not that the user kept a separate backup.
-    recoveryPhraseVerified: recoveryPhraseVerified === true,
     htlsSecrets: {},
   }
 
@@ -68,6 +56,7 @@ const getAccount = async (id) => {
 const updateAccount = async (id, updates) => {
   const accounts = await IndexedDB.loadAccounts()
   const account = await IndexedDB.get(accounts, id)
+  if (!account) throw new Error(`Account ${id} no longer exists`)
   const updatedAccount = { ...account, ...updates }
 
   await IndexedDB.update(accounts, updatedAccount)
@@ -111,46 +100,6 @@ const backupAccountToJSON = async (account) => {
 
 const restoreAccountFromJSON = async (json) => {
   await IndexedDB.restoreAccountFromJSON(json)
-}
-
-const verifyRecoveryPhrase = async (id, password, mnemonic) => {
-  if (!validateMnemonic(mnemonic))
-    throw new Error('RECOVERY_VERIFICATION_FAILED')
-
-  const { generateEncryptionKey, decryptSeed, generateSeed } =
-    await loadAccountSubRoutines()
-  try {
-    const account = await getAccount(id)
-    if (!account?.salt || !account?.seed?.btcEncryptedSeed)
-      throw new Error('RECOVERY_VERIFICATION_FAILED')
-
-    const { key } = await generateEncryptionKey({
-      password,
-      salt: account.salt,
-      version: getAccountVersion(account),
-    })
-    const [decryptedSeed, phraseSeed] = await Promise.all([
-      decryptSeed({
-        data: account.seed.btcEncryptedSeed,
-        iv: account.iv.btcIv,
-        tag: account.tag.btcTag,
-        key,
-      }),
-      generateSeed(mnemonic),
-    ])
-    if (
-      !decryptedSeed ||
-      decryptedSeed.error ||
-      !Buffer.from(decryptedSeed).equals(Buffer.from(phraseSeed))
-    ) {
-      throw new Error('RECOVERY_VERIFICATION_FAILED')
-    }
-
-    // The only persisted change is the public verification marker.
-    await updateAccount(id, { recoveryPhraseVerified: true })
-  } catch {
-    throw new Error('RECOVERY_VERIFICATION_FAILED')
-  }
 }
 
 const checkPasswordValidity = async (id, password) => {
@@ -469,39 +418,6 @@ const getPasswordWithPasskey = async (id) => {
 
 // Unlocks with the passkey-wrapped password: returns the same unlocked
 // account the password path returns.
-// Scoped delegation never decrypts another chain's key or runs address discovery.
-const unlockDelegationRoot = async (id, password, network) => {
-  if (network !== 'testnet' && network !== 'mainnet')
-    throw new Error('Invalid network')
-  const account = await getAccount(id)
-  if (!account?.walletsToCreate?.includes('ml'))
-    throw new Error('Mintlayer wallet unavailable')
-  const prefix = network === 'testnet' ? 'mlTestnet' : 'mlMainnet'
-  const field =
-    network === 'testnet'
-      ? 'encryptedMlTestnetPrivateKey'
-      : 'encryptedMlMainnetPrivateKey'
-  const { generateEncryptionKey, decryptSeed } = await loadAccountSubRoutines()
-  const { key } = await generateEncryptionKey({
-    password,
-    salt: account.salt,
-    version: getAccountVersion(account),
-  })
-  try {
-    const root = await decryptSeed({
-      data: account.seed[field],
-      iv: account.iv[`${prefix}PrivKeyIv`],
-      tag: account.tag[`${prefix}PrivKeyTag`],
-      key,
-    })
-    if (!(root instanceof Uint8Array) || !root.length)
-      throw new Error('Mintlayer wallet unlock failed')
-    return root
-  } finally {
-    key?.fill?.(0)
-  }
-}
-
 const unlockAccountWithPasskey = async (id, { wallets } = {}) => {
   const blob = await getPasskeyBlob(id)
   if (!blob) throw new Error('PASSKEY_NOT_ENROLLED')
@@ -512,7 +428,6 @@ const unlockAccountWithPasskey = async (id, { wallets } = {}) => {
 export {
   saveAccount,
   unlockAccount,
-  unlockDelegationRoot,
   enrollPasskey,
   removePasskey,
   getPasskeyBlob,
@@ -527,5 +442,4 @@ export {
   unlockHtlsSecret,
   saveProvidedHtlsSecret,
   checkPasswordValidity,
-  verifyRecoveryPhrase,
 }

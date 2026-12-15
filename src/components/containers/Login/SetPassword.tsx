@@ -1,11 +1,9 @@
-import { useState, FormEvent, ReactNode, useEffect, useRef } from 'react'
-import { useLocation } from 'react-router'
+import { useState, FormEvent, useEffect, useRef } from 'react'
+import { useLocation, useNavigate } from 'react-router'
 
-import { Button, MojitoLogo } from '@BasicComponents'
-import { LoadingScreen, TextField } from '@ComposedComponents'
-import { VerticalGroup, CenteredLayout } from '@LayoutComponents'
-import { ReactComponent as IconArrowRight } from '@Assets/images/icon-arrow-right.svg'
+import { Button, Icon, Input, TextLink } from '@BasicComponents'
 
+import { Wallet } from '@Helpers'
 import styles from './SetPassword.module.css'
 
 interface Account {
@@ -27,7 +25,6 @@ interface SetPasswordProps {
   ) => Promise<CheckPasswordResult>
   selectedAccount?: Account
   buttonTitle?: string
-  customLabel?: string | ReactNode
   hasPasskey?: boolean
   unlockWithPasskey?: (id: string | number) => Promise<CheckPasswordResult>
 }
@@ -37,12 +34,12 @@ const SetPassword = ({
   onSubmit,
   checkPassword,
   selectedAccount,
-  buttonTitle = 'Unlock wallet',
-  customLabel,
+  buttonTitle = 'Unlock',
   hasPasskey = false,
   unlockWithPasskey,
 }: SetPasswordProps) => {
   const location = useLocation()
+  const navigate = useNavigate()
   const account: Account = selectedAccount
     ? selectedAccount
     : location.state.account
@@ -61,29 +58,28 @@ const SetPassword = ({
   // Passkey-first unlock: when the account has an enrolled passkey, attempt
   // the biometric unlock automatically; any failure falls back to the
   // password form (same logic, same result shape).
-  const passkeyUnlock = async () => {
-    if (!unlockWithPasskey) return false
+  const passkeyUnlock = async (
+    unlock: (id: string | number) => Promise<CheckPasswordResult>,
+  ) => {
     setAccountPasswordPristinity(false)
     setUnlockingAccount(true)
     try {
-      const validated = await unlockWithPasskey(account.id)
+      const validated = await unlock(account.id)
       if (!validated || !validated.addresses) throw new Error('unlock failed')
-      onSubmit(validated.addresses, account.id, account.name)
-      return true
+      onSubmit && onSubmit(validated.addresses, account.id, account.name)
     } catch {
       setUnlockingAccount(false)
       passkeyFailedRef.current = true
       setAccountPasswordErrorMessage(
         'Passkey unlock failed — enter your password',
       )
-      return false
     }
   }
 
   useEffect(() => {
     if (hasPasskey && unlockWithPasskey && !passkeyFailedRef.current) {
       passkeyFailedRef.current = true
-      passkeyUnlock()
+      passkeyUnlock(unlockWithPasskey)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [account.id, hasPasskey])
@@ -102,23 +98,10 @@ const SetPassword = ({
     onChangePassword && onChangePassword(value)
   }
 
-  const label = (): ReactNode =>
-    customLabel ? (
-      customLabel
-    ) : (
-      <div className={styles.labelRow}>
-        <div>
-          <h1>{account.name}</h1>
-          <h2>Welcome back</h2>
-        </div>
-
-        <p>Enter your password to unlock</p>
-      </div>
-    )
-
   const submitHandler = (e: FormEvent) => {
     e.preventDefault()
     e.stopPropagation()
+    if (!accountPasswordValue || unlockingAccount) return
     setAccountPasswordPristinity(false)
     setUnlockingAccount(true)
 
@@ -133,66 +116,78 @@ const SetPassword = ({
     })
   }
 
+  const notice = unlockingAccount
+    ? 'Unlocking…'
+    : !accountPasswordPristinity && accountPasswordErrorMessage
+      ? accountPasswordErrorMessage
+      : ''
+
   return (
-    <div>
-      <div className={styles.content}>
-        <CenteredLayout>
-          <form
-            className={styles.form}
-            onSubmit={submitHandler}
-          >
-            <VerticalGroup>
-              {!unlockingAccount ? (
-                <>
-                  <div className={styles.logoBadge}>
-                    <MojitoLogo
-                      size={64}
-                      animate={false}
-                    />
-                  </div>
-                  <TextField
-                    value={accountPasswordValue}
-                    onChangeHandle={accountPasswordChangeHandler}
-                    validity={accountPasswordValid}
-                    password
-                    label={label()}
-                    placeHolder={'Password'}
-                    pristinity={accountPasswordPristinity}
-                    errorMessages={accountPasswordErrorMessage}
-                    alternate
-                    focus
-                    bigGap={false}
-                  />
-                  <CenteredLayout>
-                    <Button
-                      onClickHandle={submitHandler}
-                      extraStyleClasses={[styles.loginPasswordSubmit]}
-                      dataTestId="login-password-submit"
-                    >
-                      {buttonTitle}
-                      <IconArrowRight className={styles.loginButtonIcon} />
-                    </Button>
-                  </CenteredLayout>
-                  {hasPasskey && unlockWithPasskey && (
-                    <CenteredLayout>
-                      <button
-                        type="button"
-                        onClick={() => passkeyUnlock()}
-                        data-testid="passkey-unlock-retry"
-                      >
-                        Use passkey instead
-                      </button>
-                    </CenteredLayout>
-                  )}
-                </>
-              ) : (
-                <LoadingScreen text="Just a sec, we are validating your password..." />
-              )}
-            </VerticalGroup>
-          </form>
-        </CenteredLayout>
+    <form
+      className={styles.lock}
+      onSubmit={submitHandler}
+      data-testid="lock-screen"
+    >
+      <h1 className={styles.wordmark}>Mojito</h1>
+      <p className={styles.accountName}>{Wallet.walletName(account)}</p>
+      <p
+        className={`${styles.notice} ${
+          unlockingAccount ? '' : styles.noticeBad
+        }`}
+        role="status"
+        aria-live="polite"
+        data-testid="lock-notice"
+      >
+        {notice}
+      </p>
+
+      <div className={styles.gap} />
+
+      <div className={styles.passwordBlock}>
+        <Input
+          password
+          value={accountPasswordValue}
+          onChangeHandle={(e: { target: { value: string } }) =>
+            accountPasswordChangeHandler(e.target.value)
+          }
+          placeholder="Password"
+          validity={accountPasswordValid === false ? 'invalid' : null}
+          focus
+        />
+        <Button
+          buttonType="submit"
+          onClickHandle={submitHandler}
+          disabled={!accountPasswordValue || unlockingAccount}
+          extraStyleClasses={[styles.unlock]}
+          dataTestId="login-password-submit"
+        >
+          {buttonTitle}
+        </Button>
       </div>
-    </div>
+
+      {hasPasskey && unlockWithPasskey && (
+        <Button
+          alternate
+          onClickHandle={() => passkeyUnlock(unlockWithPasskey)}
+          disabled={unlockingAccount}
+          extraStyleClasses={[styles.sensor]}
+          dataTestId="passkey-unlock-retry"
+        >
+          Use passkey
+          <Icon
+            name="fingerprint"
+            size={17}
+            stroke={1.8}
+          />
+        </Button>
+      )}
+
+      <TextLink
+        label="Forgot password? Restore wallet"
+        onClick={() => navigate('/restore-account')}
+        dataTestId="lock-restore"
+      />
+    </form>
   )
 }
 

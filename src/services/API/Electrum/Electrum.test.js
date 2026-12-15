@@ -1,10 +1,7 @@
 import {
-  getLastBlockHash,
   getTransactionData,
-  getTransactionStatus,
   getOutspend,
   getAddressTransactions,
-  getAddress,
   getAddressUtxo,
   requestElectrum,
   getLastBlockHeight,
@@ -69,11 +66,6 @@ describe.skip('Integration tests (require network)', () => {
   const FIRST_TX_ID =
     'f0315ffc38709d70ad5647e22048358dd3745f3ce3874223c80a7c92fab0c8ba'
   const FIRST_TESTNET_WALLET = 'n3GNqMveyvaPvUbH469vDRadqpJMPc84JA'
-  const BLOCK_HASH_LENGTH = 64
-
-  test('Electrum request - getLastBlockHash', async () => {
-    await expect(getLastBlockHash()).resolves.toHaveLength(BLOCK_HASH_LENGTH)
-  })
 
   test('Electrum request - getLastBlockHeight', async () => {
     await expect(getLastBlockHeight()).resolves.not.toBeFalsy()
@@ -83,18 +75,6 @@ describe.skip('Integration tests (require network)', () => {
     const result = await getAddressTransactions(FIRST_TESTNET_WALLET)
     const transactions = JSON.parse(result)
     expect(transactions.length).toBeGreaterThan(0)
-  })
-
-  test('Electrum request - getAddress', async () => {
-    const result = await getAddress(FIRST_TESTNET_WALLET)
-    const address = JSON.parse(result)
-    expect(address.address).toBe(FIRST_TESTNET_WALLET)
-  })
-
-  test('Electrum request - getTransactionStatus', async () => {
-    const result = await getTransactionStatus(FIRST_TX_ID)
-    const status = JSON.parse(result)
-    expect(status.confirmed).toBeTruthy()
   })
 
   test('Electrum request - getTransactionData', async () => {

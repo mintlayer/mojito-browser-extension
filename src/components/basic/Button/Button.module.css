@@ -2,73 +2,90 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background-color: rgb(var(--mojito-green));
+  background-color: var(--mo-accent);
   border: none;
-  border-radius: var(--round-size-big);
-  color: rgb(var(--color-white));
+  border-radius: var(--mo-radius-pill);
+  color: var(--mo-accent-fg);
   cursor: pointer;
+  font-family: var(--mo-font-body);
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 700;
+  letter-spacing: var(--mo-tracking-button);
   opacity: 1;
   padding: 14px 22px 14px 22px;
   width: fit-content;
   min-height: max-content;
   gap: 10px;
+  transition:
+    background-color 0.2s ease-in-out,
+    opacity 0.2s ease-in-out;
 }
 
 .btn svg {
   max-height: 40px;
 }
 
-.btn:disabled,
-.btn:disabled:hover,
-.btn:disabled:focus {
-  opacity: 0.3;
-  cursor: not-allowed;
+.btn svg,
+.btn svg path {
+  color: inherit;
+}
+
+.btn svg path {
+  stroke: currentColor;
 }
 
 .btn:hover,
 .btn:focus {
-  background-color: rgb(var(--mojito-green-dark));
-  color: rgb(var(--color-white));
-  transition: 0.4s ease-in-out;
+  background-color: var(--mo-accent-light);
+  color: var(--mo-accent-fg);
 }
 
-.btn svg path,
-.btn svg path {
-  stroke: rgb(var(--color-white));
+.btn:active {
+  opacity: 0.85;
+}
+
+.btn:disabled,
+.btn:disabled:hover,
+.btn:disabled:focus {
+  background-color: var(--mo-accent);
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .btn.alternate {
-  background-color: transparent;
-  border: 1.5px solid rgb(var(--mojito-green));
-  color: rgb(var(--mojito-green));
-  transition:
-    opacity 0.3s ease-in-out,
-    border 0.3s ease-in-out;
+  background-color: var(--mo-secondary-bg);
+  border: 1.5px solid var(--mo-secondary-border);
+  color: var(--mo-secondary-fg);
 }
 
 .btn.alternate:hover,
 .btn.alternate:focus {
-  background: rgba(var(--mojito-green), 0.12);
-  transition: 0.3s ease-in-out;
+  background-color: var(--mo-accent-faint);
+  color: var(--mo-secondary-fg);
 }
 
-.btn.alternate svg path,
-.btn.alternate svg path {
-  stroke: rgb(var(--mojito-green));
+.btn.alternate:disabled,
+.btn.alternate:disabled:hover,
+.btn.alternate:disabled:focus {
+  background-color: var(--mo-secondary-bg);
 }
 
 .btn.dark {
-  background-color: var(--be-text-0);
+  background-color: var(--mo-ink-900);
   border: 2px solid transparent;
-  color: rgb(var(--color-white));
-  transition:
-    opacity 0.3s ease-in-out,
-    border 0.3s ease-in-out;
+  color: var(--mo-surface);
 }
 
 .btn.dark:hover,
 .btn.dark:focus {
-  opacity: 0.8 !important;
+  background-color: var(--mo-ink-900);
+  color: var(--mo-surface);
+  opacity: 0.8;
+}
+
+.btn.dark:disabled,
+.btn.dark:disabled:hover,
+.btn.dark:disabled:focus {
+  background-color: var(--mo-ink-900);
+  opacity: 0.5;
 }

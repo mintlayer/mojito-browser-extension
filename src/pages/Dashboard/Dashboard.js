@@ -2,7 +2,15 @@
 import { useContext, useState, useEffect } from 'react'
 import { useNavigate } from 'react-router'
 
-import { BeSheet, PopUp, AddWallet, TxRow, AssetRow } from '@ComposedComponents'
+import {
+  AccountHeader,
+  BalanceSummary,
+  PopUp,
+  AddWallet,
+  TxRow,
+  AssetRow,
+  UpdateButton,
+} from '@ComposedComponents'
 import { Wallet } from '@ContainerComponents'
 import { AccountContext, MintlayerContext, SettingsContext } from '@Contexts'
 import { Account as AccountEntity } from '@Entities'
@@ -10,41 +18,40 @@ import { Account as AccountEntity } from '@Entities'
 import {
   useExchangeRates,
   useBtcWalletInfo,
+  useHiddenBalances,
   useMlWalletInfo,
   useOneDayAgoExchangeRates,
   useTokenPrices,
 } from '@Hooks'
-import useOneDayAgoHist from 'src/hooks/UseOneDayAgoHist/useOneDayAgoHist'
 import { NumbersHelper, ObjectHelpers, BTC, Transactions } from '@Helpers'
 import { PriceFeed } from '@APIs'
+import { avatarVariantOf } from '../../components/basic/WalletAvatar/WalletAvatar'
 
 import {
-  PageWrapper,
-  Avatar,
-  Counter,
-  Eyebrow,
+  ActionTile,
   Icon,
-  LivePill,
-  Seg,
+  ListRow,
+  PageWrapper,
+  TabSwitch,
 } from '@BasicComponents'
-const { adaptDesignTx, resolveTxSymbol } = Transactions
+const { activityOf, transactionPath } = Transactions
 
 import { AppInfo } from '@Constants'
 
+import DashboardSide from './DashboardSide'
 import styles from './Dashboard.module.css'
+
+const RECENT_ACTIVITY_LIMIT = 10
 
 const DashboardPage = () => {
   const { addresses, accountName, accountID } = useContext(AccountContext)
   const { networkType } = useContext(SettingsContext)
 
   const [openConnectConfirmation, setOpenConnectConfirmation] = useState(false)
-  // The Send quick action no longer hardcodes the ML flow —
-  // it opens a chain chooser (Bitcoin send uses its own BTC flow).
-  const [sendChainSheetOpen, setSendChainSheetOpen] = useState(false)
   const [allowClosing, setAllowClosing] = useState(true)
   const [account, setAccount] = useState(null)
-  const [hideBalance, setHideBalance] = useState(false)
-  const [tab, setTab] = useState('Tokens')
+  const { hidden: hideBalance, setHidden: setHideBalance } = useHiddenBalances()
+  const [tab, setTab] = useState('assets')
 
   const [connectedWalletType, setConnectedWalletType] = useState('')
   const {
@@ -67,8 +74,6 @@ const DashboardPage = () => {
     useOneDayAgoExchangeRates('btc', 'usd')
   const { yesterdayExchangeRate: mlYesterdayExchangeRate } =
     useOneDayAgoExchangeRates('ml', 'usd')
-  const { historyRates: btcHistoryRates } = useOneDayAgoHist('btc', 'usd')
-  const { historyRates: mlHistoryrates } = useOneDayAgoHist('ml', 'usd')
   const { tokenPrices } = useTokenPrices()
 
   // USD price for an on-chain token ticker (e.g. mlUSDT), or undefined when
@@ -126,7 +131,6 @@ const DashboardPage = () => {
       balance,
       exchangeRate,
       change24h,
-      historyRates,
       network,
       id,
       fetchingBalances,
@@ -139,7 +143,6 @@ const DashboardPage = () => {
         balance: NumbersHelper.floatStringToNumber(balance),
         exchangeRate,
         change24h,
-        historyRates,
         network,
         fetchingBalances,
         disabled,
@@ -165,7 +168,6 @@ const DashboardPage = () => {
         // omits change24h, which keeps AssetRow's pill hidden instead of
         // showing a misleading 0.00%.
         change24h: undefined,
-        historyRates: [],
         network: 'mintlayer',
         fetchingBalances,
         disabled: false,
@@ -190,7 +192,6 @@ const DashboardPage = () => {
         btcBalance,
         btcExchangeRate,
         change24h,
-        btcHistoryRates,
         'bitcoin',
         'Bitcoin',
         btcFetchingBalances,
@@ -218,7 +219,6 @@ const DashboardPage = () => {
         mlBalance,
         mlExchangeRate,
         change24h,
-        mlHistoryrates,
         'mintlayer',
         'Mintlayer',
         mlFetchingBalances,
@@ -267,9 +267,17 @@ const DashboardPage = () => {
       type: 'coin',
       chain: c.network === 'bitcoin' ? 'Bitcoin' : 'Mintlayer',
       amount: c.balance || 0,
-      price: c.exchangeRate,
-      change24h: Number(c.change24h) || 0,
-      spark: Object.values(c.historyRates || {}),
+      // Testnet coins have no market value: no worth, no day's change.
+      price:
+        networkType === AppInfo.NETWORK_TYPES.TESTNET
+          ? undefined
+          : c.exchangeRate,
+      change24h:
+        networkType === AppInfo.NETWORK_TYPES.TESTNET
+          ? undefined
+          : Number(c.change24h) || 0,
+      testnet: networkType === AppInfo.NETWORK_TYPES.TESTNET,
+      hidden: hideBalance,
       disabled: c.disabled,
       onClick: c.disabled ? undefined : () => navigate('/asset/' + c.id),
     }))
@@ -299,35 +307,51 @@ const DashboardPage = () => {
     }
   }, [accountID])
 
-  // Recent activity: BTC + ML coin + token transactions (token tickers
-  // resolved from the wallet's token data), newest first per chain.
-  const recentTxs = [
-    ...(btcTransactions || []).map((t) => ({
-      ...adaptDesignTx(t, 'BTC', 'Bitcoin'),
-      _seq: t.date || 0,
-    })),
-    ...(mlAllTransactions || []).map((t) => ({
-      ...adaptDesignTx(
-        t,
-        resolveTxSymbol(t, tokenBalances, tokenMap),
-        'Mintlayer',
-      ),
-      _seq: t.date || 0,
-    })),
-  ]
-    .sort((a, b) => b._seq - a._seq)
-    .slice(0, 3)
+  // Activity: BTC + ML coin + token transactions (token tickers resolved
+  // from the wallet's token data), newest first.
+  const activityTxs = activityOf({
+    btc: btcTransactions,
+    ml: mlAllTransactions,
+    tokenBalances,
+    tokenMap,
+  }).slice(0, RECENT_ACTIVITY_LIMIT)
 
   const isTestnet = networkType === AppInfo.NETWORK_TYPES.TESTNET
 
-  const renderAssetRow = (a, index) => (
-    <div
-      key={a.id}
-      style={{ animationDelay: `${index * 50}ms` }}
-    >
-      <AssetRow a={a} />
-    </div>
-  )
+  const openOf = (t) => {
+    const path = transactionPath(t)
+    return path ? () => navigate(path) : undefined
+  }
+
+  const tokenAssets = realTokens.map((c) => ({
+    id: c.id,
+    name: c.name,
+    symbol: c.symbol,
+    type: 'token',
+    chain: 'Mintlayer',
+    amount: c.balance || 0,
+    price: isTestnet ? undefined : c.exchangeRate,
+    decimals: tokenBalances[c.id].token_info.number_of_decimals,
+    testnet: isTestnet,
+    hidden: hideBalance,
+    onClick: () => navigate('/asset/' + c.id),
+  }))
+
+  const balanceChange =
+    !isTestnet && totalBalance > 0
+      ? {
+          percent: Number(stat('24h percent')) || 0,
+          value: Number(stat('24h fiat')) || 0,
+        }
+      : null
+
+  const avatarVariant = avatarVariantOf(accountID)
+
+  const LIST_TABS = [
+    { id: 'assets', label: 'Assets' },
+    { id: 'activity', label: 'Activity' },
+    { id: 'nfts', label: 'NFTs' },
+  ]
 
   return (
     <PageWrapper className={styles.pageWrapper}>
@@ -335,127 +359,137 @@ const DashboardPage = () => {
         className={styles.page}
         data-testid="dashboard-page"
       >
-        {/* Top bar: account + network + settings (design AppTop) */}
-        <div className={styles.top}>
-          <div
-            className={styles.account}
-            onClick={() => navigate('/settings')}
+        <div className={`${styles.gutter} ${styles.headerRow}`}>
+          <AccountHeader
+            name={accountName}
+            isTestnet={isTestnet}
+            hidden={hideBalance}
+            avatarVariant={avatarVariant}
+            onToggleHidden={() => setHideBalance(!hideBalance)}
           >
-            <Avatar
-              name={accountName || 'M'}
-              size={30}
-            />
-            <div className={styles.accountName}>{accountName}</div>
-            <Icon
-              name="chevron_r"
-              size={12}
-              color="var(--be-text-3)"
-            />
-          </div>
-          <span
-            className={`${styles.chip} ${isTestnet ? styles.chipAmber : styles.chipTeal}`}
-            onClick={() => navigate('/settings')}
-          >
-            <span className={styles.dot} />
-            {isTestnet ? 'Testnet' : 'Mainnet'}
-          </span>
-          <div
-            className={styles.iconButton}
-            onClick={() => navigate('/settings')}
-          >
-            <Icon
-              name="settings"
-              size={16}
-            />
-          </div>
+            <span className={styles.refresh}>
+              <UpdateButton />
+            </span>
+          </AccountHeader>
         </div>
 
         <div className={styles.scroll}>
-          {/* Total balance card */}
-          <div className={styles.balanceCard}>
+          <div className={`${styles.gutter} ${styles.balance}`}>
+            <BalanceSummary
+              total={isTestnet ? null : totalBalance || 0}
+              change={balanceChange}
+              hidden={hideBalance}
+            />
+          </div>
+
+          <div className={`${styles.gutter} ${styles.actions}`}>
+            <ActionTile
+              icon="arrow_up"
+              label="Send"
+              variant="filled"
+              onClick={() => navigate('/send')}
+              dataTestId="quick-send"
+            />
+            <ActionTile
+              icon="arrow_dn"
+              label="Receive"
+              onClick={() => navigate('/receive')}
+            />
+            <ActionTile
+              icon="swap"
+              label="Swap"
+              onClick={() => navigate('/wallet/Mintlayer/order-swap')}
+            />
+            <ActionTile
+              icon="stake"
+              label="Stake"
+              stroke={1.8}
+              onClick={() => navigate('/staking')}
+            />
+          </div>
+
+          <div className={`${styles.gutter} ${styles.side}`}>
+            <DashboardSide
+              assets={[...coinAssets, ...tokenAssets]}
+              hidden={hideBalance}
+              mintlayer={coinAssets.some((a) => a.id === 'Mintlayer')}
+            />
+          </div>
+
+          <div className={`${styles.gutter} ${styles.tabs}`}>
+            <TabSwitch
+              options={LIST_TABS}
+              selected={tab}
+              onSelect={setTab}
+            />
+          </div>
+
+          {tab === 'assets' && (
             <div
-              className={styles.balanceHeader}
-              onClick={() => setHideBalance(!hideBalance)}
+              className={styles.list}
+              data-testid="crypto-list"
             >
-              <Eyebrow>Total balance</Eyebrow>
-              <Icon
-                name={hideBalance ? 'eye_off' : 'eye'}
-                size={13}
-                color="var(--be-text-2)"
-              />
-            </div>
-            <div className={styles.balanceValue}>
-              {hideBalance ? (
-                '••••••'
-              ) : (
-                <>
-                  <span className={styles.balanceSymbol}>$</span>
-                  <Counter
-                    value={totalBalance || 0}
-                    decimals={2}
-                  />
-                </>
+              {[...coinAssets, ...tokenAssets].map((a) => (
+                <AssetRow
+                  key={a.id}
+                  a={a}
+                />
+              ))}
+
+              {missingWalletTypes.map((walletType) => (
+                <ListRow
+                  key={walletType.name}
+                  dataTestId="connect-item"
+                  badge={
+                    <span className={styles.addBadge}>
+                      <Icon
+                        name="plus"
+                        size={19}
+                        stroke={2.1}
+                      />
+                    </span>
+                  }
+                  title={`Add ${walletType.name} wallet`}
+                  caption="Connect it to this account"
+                  mutedCaption
+                  amount=""
+                  onClick={() => onConnectItemClick(walletType)}
+                />
+              ))}
+
+              {!coinAssets.length && !tokenAssets.length && (
+                <div className={styles.empty}>No assets yet</div>
               )}
             </div>
-            <div className={styles.balanceMeta}>
-              <LivePill value={Number(stat('24h percent'))} />
-              <span className={styles.fiat24h}>
-                {hideBalance
-                  ? '••••'
-                  : `${Number(stat('24h fiat')) >= 0 ? '+' : '−'}$${Math.abs(
-                      Number(stat('24h fiat')),
-                    ).toFixed(2)}`}{' '}
-                · 24h
-              </span>
+          )}
+
+          {tab === 'activity' && (
+            <div className={styles.list}>
+              <div className={styles.tabHeader}>
+                <span
+                  className={styles.seeAll}
+                  onClick={() => navigate('/activity')}
+                  data-testid="activity-see-all"
+                >
+                  See all →
+                </span>
+              </div>
+              {activityTxs.length ? (
+                activityTxs.map((t, i) => (
+                  <TxRow
+                    key={i}
+                    t={{ ...t, hidden: hideBalance, onClick: openOf(t) }}
+                  />
+                ))
+              ) : (
+                <div className={styles.empty}>No activity yet</div>
+              )}
             </div>
-          </div>
+          )}
 
-          {/* Quick actions */}
-          <div className={styles.quickActions}>
-            <button
-              onClick={() => setSendChainSheetOpen(true)}
-              data-testid="quick-send"
-            >
-              <Icon
-                name="arrow_up"
-                size={18}
-              />
-              <span>Send</span>
-            </button>
-            <button onClick={() => navigate('/receive')}>
-              <Icon
-                name="arrow_dn"
-                size={18}
-              />
-              <span>Receive</span>
-            </button>
-            <button onClick={() => navigate('/staking')}>
-              <Icon
-                name="stake"
-                size={18}
-              />
-              <span>Stake</span>
-            </button>
-            <button onClick={() => navigate('/activity')}>
-              <Icon
-                name="history"
-                size={18}
-                color="var(--be-teal)"
-              />
-              <span>Activity</span>
-            </button>
-          </div>
-
-          {/* Assets */}
-          <div className={styles.section}>
-            <div className={styles.sectionHeader}>
-              <span className={styles.sectionTitle}>Assets</span>
-              <Seg
-                value={tab}
-                options={['Tokens', 'NFTs']}
-                onChange={setTab}
-              />
-              {tab === 'NFTs' && (
+          {tab === 'nfts' && (
+            <div className={styles.list}>
+              <div className={styles.tabHeader}>
                 <span
                   className={styles.seeAll}
                   onClick={() => navigate('/wallet/Mintlayer/nft')}
@@ -463,81 +497,10 @@ const DashboardPage = () => {
                 >
                   See all →
                 </span>
-              )}
-            </div>
-            {tab === 'Tokens' ? (
-              <div
-                className={styles.card}
-                data-testid="crypto-list"
-              >
-                {coinAssets.map((a, i) => renderAssetRow(a, i))}
-
-                {realTokens.map((c, i) =>
-                  renderAssetRow(
-                    {
-                      id: c.id,
-                      name: c.name,
-                      symbol: c.symbol,
-                      type: 'token',
-                      chain: 'Mintlayer',
-                      amount: c.balance || 0,
-                      price: c.exchangeRate,
-                      spark: [],
-                      iconUri:
-                        tokenBalances[c.id]?.token_info?.icon_uri?.string,
-                      onClick: () => navigate('/asset/' + c.id),
-                    },
-                    coinAssets.length + i,
-                  ),
-                )}
-
-                {missingWalletTypes.map((walletType) => (
-                  <div
-                    key={walletType.name}
-                    className={styles.addRow}
-                    onClick={() => onConnectItemClick(walletType)}
-                    data-testid="connect-item"
-                  >
-                    <Icon
-                      name="plus"
-                      size={18}
-                      color="var(--be-amber)"
-                    />
-                    <span>Add {walletType.name} wallet</span>
-                  </div>
-                ))}
               </div>
-            ) : (
               <Wallet.NftList />
-            )}
-          </div>
-
-          {/* Recent activity */}
-          <div className={styles.section}>
-            <div className={styles.sectionHeader}>
-              <span className={styles.sectionTitle}>Recent activity</span>
-              <span
-                className={styles.seeAll}
-                onClick={() => navigate('/activity')}
-              >
-                See all →
-              </span>
             </div>
-            <div className={styles.card}>
-              {recentTxs.length ? (
-                recentTxs.map((t, i) => (
-                  <TxRow
-                    key={i}
-                    t={t}
-                  />
-                ))
-              ) : (
-                <div className={styles.empty}>
-                  No activity yet — transactions will show here.
-                </div>
-              )}
-            </div>
-          </div>
+          )}
         </div>
 
         {openConnectConfirmation && (
@@ -554,34 +517,6 @@ const DashboardPage = () => {
           </PopUp>
         )}
       </div>
-      <BeSheet
-        open={sendChainSheetOpen}
-        onClose={() => setSendChainSheetOpen(false)}
-        title="Send"
-      >
-        <div className={styles.sendChainOptions}>
-          <button
-            className={styles.sendChainOption}
-            onClick={() => {
-              setSendChainSheetOpen(false)
-              navigate('/wallet/Mintlayer/send-ml-transaction')
-            }}
-          >
-            <span className={styles.sendChainName}>Mintlayer</span>
-            <span className={styles.sendChainHint}>ML and tokens</span>
-          </button>
-          <button
-            className={styles.sendChainOption}
-            onClick={() => {
-              setSendChainSheetOpen(false)
-              navigate('/wallet/Bitcoin/send-btc-transaction')
-            }}
-          >
-            <span className={styles.sendChainName}>Bitcoin</span>
-            <span className={styles.sendChainHint}>BTC</span>
-          </button>
-        </div>
-      </BeSheet>
     </PageWrapper>
   )
 }

@@ -146,11 +146,5 @@ const BTC_ADDRESS_TYPE_ENUM = {
   NATIVE_SEGWIT: 'nativeSegwit',
 }
 
-const BTC_ADDRESS_UTILS = {
-  getDerivationPath,
-  getBtcWalletAddresses,
-  getAddressGenerator,
-}
-
-export { BTC_ADDRESS_TYPE_ENUM, BTC_ADDRESS_UTILS }
+export { BTC_ADDRESS_TYPE_ENUM }
 export default BTC_ADDRESS_TYPE_MAP

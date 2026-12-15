@@ -21,6 +21,7 @@
   display: flex;
   align-items: center;
   font-size: 14px;
+  color: inherit;
 }
 
 .bottomMenuItem svg,
@@ -28,6 +29,11 @@
   width: 18px;
   height: 18px;
   margin-right: 10px;
+}
+
+.navigationItem svg,
+.navigationItem svg * {
+  color: inherit;
 }
 
 .sliderVersion {

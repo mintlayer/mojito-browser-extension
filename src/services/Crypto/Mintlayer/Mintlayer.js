@@ -1,32 +1,17 @@
-/* eslint-disable max-params */
 import init, {
   public_key_from_private_key,
   make_receiving_address,
   pubkey_to_pubkeyhash_address,
   make_default_account_privkey,
   make_change_address,
-  encode_outpoint_source_id,
-  encode_input_for_utxo,
-  encode_input_for_withdraw_from_delegation,
   encode_output_transfer,
-  encode_transaction,
-  encode_witness,
-  encode_signed_transaction,
-  estimate_transaction_size,
   encode_lock_until_time,
   encode_output_lock_then_transfer,
   encode_lock_for_block_count,
-  encode_output_create_delegation,
-  encode_output_delegate_staking,
   encode_output_issue_nft,
-  get_token_id,
   staking_pool_spend_maturity_block_count,
-  SignatureHashType,
-  SourceId,
   Amount,
   encode_output_token_transfer,
-  sign_message_for_spending,
-  verify_signature_for_spending,
   sign_challenge,
   verify_challenge,
   encode_output_token_lock_then_transfer,
@@ -190,14 +175,6 @@ export const getWalletAddresses = async (mlPrivateKey, network, batch = 20) => {
   }
 }
 
-export const getEncodedOutpointSourceId = (txId) => {
-  return encode_outpoint_source_id(txId, SourceId.Transaction)
-}
-
-export const getTxInput = (outpointSourceId, index) => {
-  return encode_input_for_utxo(outpointSourceId, index)
-}
-
 export const getOutputs = ({
   amount,
   address,
@@ -300,95 +277,12 @@ export const getOutputs = ({
   }
 }
 
-export const getTransaction = (inputs, outputs) => {
-  const flags = BigInt(0)
-  return encode_transaction(inputs, outputs, flags)
-}
-
-export const getEncodedWitness = (
-  privateKey,
-  address,
-  transaction,
-  inputs,
-  index,
-  networkType,
-) => {
-  const networkIndex = getNetworkIndex(networkType)
-  return encode_witness(
-    SignatureHashType.ALL,
-    privateKey,
-    address,
-    transaction,
-    inputs,
-    index,
-    networkIndex,
-  )
-}
-
-export const getEncodedSignedTransaction = (transaction, witness) => {
-  return encode_signed_transaction(transaction, witness)
-}
-
-export const getEstimatetransactionSize = (
-  inputs,
-  inputAddresses,
-  outputs,
-  networkType,
-) => {
-  const networkIndex = getNetworkIndex(networkType)
-  return estimate_transaction_size(
-    inputs,
-    inputAddresses,
-    outputs,
-    networkIndex,
-  )
-}
-
-export const getDelegationOutput = (poolId, address, networkType) => {
-  const networkIndex = getNetworkIndex(networkType)
-  return encode_output_create_delegation(poolId, address, networkIndex)
-}
-
-export const getStakingOutput = (amount, delegationId, networkType) => {
-  const networkIndex = getNetworkIndex(networkType)
-  const amountInstace = Amount.from_atoms(amount)
-  return encode_output_delegate_staking(
-    amountInstace,
-    delegationId,
-    networkIndex,
-  )
-}
-
 export const getStakingMaturity = (blockHeight, networkType) => {
   const networkIndex = getNetworkIndex(networkType)
   return staking_pool_spend_maturity_block_count(
     BigInt(Number(blockHeight)),
     networkIndex,
   )
-}
-
-export const getAccountOutpointInput = (
-  delegationId,
-  amount,
-  nonce,
-  networkType,
-) => {
-  const networkIndex = getNetworkIndex(networkType)
-  const amountInstace = Amount.from_atoms(amount)
-  return encode_input_for_withdraw_from_delegation(
-    delegationId,
-    amountInstace,
-    BigInt(Number(nonce)),
-    networkIndex,
-  )
-}
-
-export const signMessageForSpending = (privateKey, message) => {
-  return sign_message_for_spending(privateKey, message)
-}
-
-export const verifySignatureForSpending = (publicKey, signature, message) => {
-  return verify_signature_for_spending(publicKey, signature, message)
 }
 
 export const signChallenge = (privateKey, message) => {
@@ -403,41 +297,4 @@ export const verifyChallenge = (
 ) => {
   const networkIndex = getNetworkIndex(networkType)
   return verify_challenge(address, networkIndex, signedChallenge, message)
-}
-
-export const getOutputIssueNft = (
-  tokenId,
-  address,
-  name,
-  ticker,
-  description,
-  mediaHash,
-  creator,
-  mediaUri,
-  iconUri,
-  additionalMetadataUri,
-  currentBlockHeight,
-  networkType,
-) => {
-  const networkIndex = getNetworkIndex(networkType)
-  return encode_output_issue_nft(
-    tokenId,
-    address,
-    name,
-    ticker,
-    description,
-    mediaHash,
-    creator,
-    mediaUri,
-    iconUri,
-    additionalMetadataUri,
-    currentBlockHeight,
-    networkIndex,
-  )
-}
-
-export const getTokenId = (inputs, networkType) => {
-  const networkIndex = getNetworkIndex(networkType)
-
-  return get_token_id(inputs, networkIndex)
 }

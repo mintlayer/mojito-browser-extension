@@ -1,0 +1,11 @@
+.tile {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 118px;
+  height: 118px;
+  border-radius: 34px;
+  background: var(--mo-tile);
+  box-shadow: var(--mo-tile-shadow);
+}

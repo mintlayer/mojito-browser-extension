@@ -129,3 +129,105 @@ test('Input component - id', async () => {
 
   expect(inputComponent).toHaveAttribute('id', 'testId')
 })
+
+test('Input component - password reveal follows the mobile eye', () => {
+  render(
+    <Input
+      password
+      value="secret"
+    />,
+  )
+  const input = screen.getByTestId('input')
+  const toggle = screen.getByTestId('toggle-password')
+
+  expect(toggle).toHaveAttribute('type', 'button')
+  expect(toggle).toHaveAccessibleName('Show password')
+  expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  expect(input).toHaveAttribute('type', 'password')
+  expect(screen.getByTestId('icon-eye')).toBeInTheDocument()
+
+  fireEvent.click(toggle)
+  expect(input).toHaveAttribute('type', 'text')
+  expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.getByTestId('icon-eye_off')).toBeInTheDocument()
+
+  fireEvent.click(toggle)
+  expect(input).toHaveAttribute('type', 'password')
+  expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  expect(screen.getByTestId('icon-eye')).toBeInTheDocument()
+})
+
+test('Input component - password keeps its spaces, text is trimmed', () => {
+  const onChange = jest.fn()
+  const { rerender } = render(
+    <Input
+      password
+      onChangeHandle={onChange}
+    />,
+  )
+  fireEvent.change(screen.getByTestId('input'), { target: { value: ' a b ' } })
+  expect(screen.getByTestId('input')).toHaveValue(' a b ')
+
+  rerender(<Input onChangeHandle={onChange} />)
+  fireEvent.change(screen.getByTestId('input'), { target: { value: ' c d ' } })
+  expect(screen.getByTestId('input')).toHaveValue('c d')
+  expect(onChange).toHaveBeenCalledTimes(2)
+})
+
+test('Input component - numbers only refuses anything else', () => {
+  const onChange = jest.fn()
+  render(
+    <Input
+      justNumbers
+      onChangeHandle={onChange}
+    />,
+  )
+  const input = screen.getByTestId('input')
+
+  fireEvent.change(input, { target: { value: '1a' } })
+  expect(onChange).not.toHaveBeenCalled()
+  expect(input).toHaveValue('')
+
+  fireEvent.change(input, { target: { value: '1,2.3' } })
+  expect(onChange).toHaveBeenCalledTimes(1)
+  expect(input).toHaveValue('1,2.3')
+})
+
+test('Input component - mask runs the formatter or clears a mismatch', () => {
+  const getMaskedValue = jest.fn((ev) => `[${ev.target.matchedValue[0]}]`)
+  render(
+    <Input
+      mask={/^\d+/}
+      getMaskedValue={getMaskedValue}
+    />,
+  )
+  const input = screen.getByTestId('input')
+
+  fireEvent.change(input, { target: { value: '12x' } })
+  expect(input).toHaveValue('[12]')
+
+  fireEvent.change(input, { target: { value: 'x' } })
+  expect(input).toHaveValue('')
+  expect(getMaskedValue).toHaveBeenCalledTimes(1)
+})
+
+test('Input component - focus, disabled and value sync', () => {
+  const { rerender } = render(
+    <Input
+      focus
+      value="one"
+    />,
+  )
+  const input = screen.getByTestId('input')
+  expect(input).toHaveFocus()
+  expect(input).toHaveAttribute('autocomplete', 'off')
+
+  rerender(
+    <Input
+      disabled
+      value="two"
+    />,
+  )
+  expect(screen.getByTestId('input')).toHaveValue('two')
+  expect(screen.getByTestId('input')).toBeDisabled()
+})

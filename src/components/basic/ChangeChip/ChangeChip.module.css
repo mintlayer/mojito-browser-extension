@@ -1,0 +1,35 @@
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: var(--mo-radius-pill);
+  background: var(--mo-accent-soft);
+}
+
+.falling {
+  background: var(--mo-danger-soft);
+}
+
+.label {
+  font: var(--mo-text-mono-badge);
+  letter-spacing: var(--mo-tracking-mono-badge);
+  text-transform: var(--mo-case-mono-badge);
+  color: var(--mo-ink-400);
+}
+
+.value {
+  font: var(--mo-text-delta);
+}
+
+.up {
+  color: var(--mo-accent);
+}
+
+.down {
+  color: var(--mo-danger);
+}
+
+.flat {
+  color: var(--mo-ink-400);
+}

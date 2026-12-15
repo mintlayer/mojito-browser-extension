@@ -1,0 +1,36 @@
+.circle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--mo-radius-pill);
+}
+
+.circle * {
+  color: inherit;
+}
+
+.outlined {
+  background: var(--mo-ink-50);
+  border: 1px solid var(--mo-border);
+}
+
+.accent {
+  color: var(--mo-accent);
+}
+
+.pending {
+  color: var(--mo-pending-fg);
+}
+
+.incoming {
+  background: var(--mo-accent-soft);
+  color: var(--mo-accent);
+}
+
+.outgoing {
+  background: var(--mo-ink-50);
+  color: var(--mo-ink-500);
+}

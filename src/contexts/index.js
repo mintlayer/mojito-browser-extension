@@ -9,11 +9,6 @@ import {
 } from './SettingsProvider/SettingsProvider'
 
 import {
-  TransactionContext,
-  TransactionProvider,
-} from './TransactionProvider/TransactionProvider'
-
-import {
   MintlayerContext,
   MintlayerProvider,
 } from './MintlayerProvider/MintlayerProvider'
@@ -33,8 +28,6 @@ export {
   AccountProvider,
   SettingsContext,
   SettingsProvider,
-  TransactionContext,
-  TransactionProvider,
   MintlayerContext,
   MintlayerProvider,
   BitcoinContext,

@@ -69,6 +69,7 @@ const renderSummary = ({
   technicalDetails = <div>technical payload</div>,
   rawJsonNode = <div>{'{"raw":true}'}</div>,
   mintlayerValue,
+  walletFee,
 } = {}) =>
   render(
     <MintlayerContext.Provider value={mintlayerValue ?? { tokenMap: {} }}>
@@ -78,11 +79,121 @@ const renderSummary = ({
         ownAddresses={ownAddresses}
         technicalDetails={technicalDetails}
         rawJsonNode={rawJsonNode}
+        walletFee={walletFee}
       />
     </MintlayerContext.Provider>,
   )
 
+const TOKEN_IDS = [
+  'mmltk1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqa3r2pu',
+  'mmltk1qpppppppppppppppppppppppppppppppppppppppppppppppppppsl22jq',
+  'mmltk1qzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz8d32wd',
+  'mmltk1qrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr2rc2a3',
+  'mmltk1qyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyqqw2lh',
+  'mmltk1q999999999999999999999999999999999999999999999999999dw82vt',
+  'mmltk1qxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx6uu2sx',
+  'mmltk1q888888888888888888888888888888888888888888888888888hj42r6',
+  'mmltk1qgggggggggggggggggggggggggggggggggggggggggggggggggggw6e252',
+  'mmltk1qfffffffffffffffffffffffffffffffffffffffffffffffffffr5s28k',
+  'mmltk1q2222222222222222222222222222222222222222222222222225xt2mm',
+]
+const UNLISTED = TOKEN_IDS[0]
+
+const transferOf = (tokenIds) => ({
+  inputs: transferJsonRepresentation.inputs,
+  outputs: tokenIds.map((token_id) => ({
+    type: 'Transfer',
+    destination: DESTINATION,
+    value: {
+      type: 'TokenV1',
+      token_id,
+      amount: { atoms: '150', decimal: '1.5' },
+    },
+  })),
+})
+
 describe('TransactionSummary', () => {
+  const tokenTransfer = {
+    inputs: transferJsonRepresentation.inputs,
+    outputs: [
+      {
+        type: 'Transfer',
+        destination: DESTINATION,
+        value: {
+          type: 'TokenV1',
+          token_id: UNLISTED,
+          amount: { atoms: '150', decimal: '1.5' },
+        },
+      },
+    ],
+  }
+
+  it('asks for the decimals of a token it does not know yet', () => {
+    const loadTokensData = jest.fn()
+    renderSummary({
+      jsonRepresentation: tokenTransfer,
+      mintlayerValue: {
+        tokenMap: {},
+        allNetworkTokensData: [],
+        loadTokensData,
+      },
+    })
+
+    expect(loadTokensData).toHaveBeenCalledWith([UNLISTED])
+  })
+
+  it('asks only for token ids of the network', () => {
+    const loadTokensData = jest.fn()
+    renderSummary({
+      jsonRepresentation: transferOf([
+        'tmltk1qtm8jt02s66q27allg9wf4t4g4nq6lrn05y0zvqv200t6saynedsj7mwvj',
+        `${UNLISTED.slice(0, -1)}q`,
+        'not-a-token',
+        UNLISTED,
+      ]),
+      mintlayerValue: {
+        tokenMap: {},
+        allNetworkTokensData: [],
+        loadTokensData,
+      },
+    })
+
+    expect(loadTokensData).toHaveBeenCalledTimes(1)
+    expect(loadTokensData).toHaveBeenCalledWith([UNLISTED])
+  })
+
+  it('asks for ten tokens at most', () => {
+    const loadTokensData = jest.fn()
+    renderSummary({
+      jsonRepresentation: transferOf(TOKEN_IDS),
+      mintlayerValue: {
+        tokenMap: {},
+        allNetworkTokensData: [],
+        loadTokensData,
+      },
+    })
+
+    expect(loadTokensData).toHaveBeenCalledWith(TOKEN_IDS.slice(0, 10))
+  })
+
+  it('asks for nothing when it knows every token, or cannot ask', () => {
+    const loadTokensData = jest.fn()
+    renderSummary({
+      jsonRepresentation: tokenTransfer,
+      mintlayerValue: {
+        tokenMap: {},
+        allNetworkTokensData: [{ token_id: UNLISTED, number_of_decimals: 2 }],
+        loadTokensData,
+      },
+    })
+    renderSummary({
+      jsonRepresentation: tokenTransfer,
+      mintlayerValue: { tokenMap: {}, allNetworkTokensData: [] },
+    })
+
+    expect(loadTokensData).not.toHaveBeenCalled()
+  })
+
   it('renders a Send summary for a plain transfer', () => {
     renderSummary()
 
@@ -258,6 +369,46 @@ describe('TransactionSummary', () => {
     expect(screen.getByTestId('approval-blocked')).toBeInTheDocument()
     // burns are never payment rows
     expect(screen.queryByText('Amount')).not.toBeInTheDocument()
+  })
+
+  it('shows the fee the wallet worked out for an order fill it built', () => {
+    renderSummary({
+      walletFee: '0.4',
+      jsonRepresentation: {
+        inputs: [
+          {
+            input_type: 'AccountCommand',
+            input: {
+              input_type: 'AccountCommand',
+              command: 'FillOrder',
+              order_id: 'order-1',
+              fill_atoms: '100000000000',
+              destination: OWN_RECEIVING,
+              nonce: '0',
+            },
+          },
+          {
+            input: { input_type: 'UTXO' },
+            input_type: 'UTXO',
+            utxo: { destination: OWN_RECEIVING, value: coin('1.5') },
+          },
+        ],
+        outputs: [],
+      },
+    })
+
+    expect(
+      screen.getByText('Network fee').nextElementSibling,
+    ).toHaveTextContent('0.4 ML')
+    expect(screen.queryByText('Unknown')).not.toBeInTheDocument()
+  })
+
+  it('keeps the fee the payload proves over the wallet fee', () => {
+    renderSummary({ walletFee: '9' })
+
+    expect(
+      screen.getByText('Network fee').nextElementSibling,
+    ).toHaveTextContent('75 ML')
   })
 
   it('renders the fee as Unknown for an order fill payload and shows the fill size', () => {
@@ -2370,4 +2521,67 @@ describe('TransactionSummary — htlc output key ownership', () => {
       truncated(DAPP_REFUND_KEY),
     )
   })
+})
+
+describe('TransactionSummary — spending an HTLC', () => {
+  const OTHER_KEY = 'mtc1qsomeoneelseskey0123456789abcdef'
+  const spending = (htlc, destination = OWN_RECEIVING) => ({
+    inputs: [
+      {
+        input: { input_type: 'UTXO' },
+        utxo: { type: 'Htlc', htlc, value: coin('5') },
+      },
+    ],
+    outputs: [{ type: 'Transfer', destination, value: coin('4.9') }],
+  })
+
+  it.each([
+    ['the wallet holds the claim key', OWN_RECEIVING, OTHER_KEY, 'Claim HTLC'],
+    ['the wallet holds both keys', OWN_RECEIVING, OWN_CHANGE, 'Claim HTLC'],
+    [
+      'the wallet holds the refund key only',
+      OTHER_KEY,
+      OWN_CHANGE,
+      'Refund HTLC',
+    ],
+    ['the wallet holds neither key', OTHER_KEY, DESTINATION, 'Claim HTLC'],
+  ])(
+    'names it after the key the wallet signs with: %s',
+    (_case, spend_key, refund_key, label) => {
+      renderSummary({ jsonRepresentation: spending({ spend_key, refund_key }) })
+
+      expect(screen.getByText(label)).toBeInTheDocument()
+    },
+  )
+
+  it('reads no key from an HTLC input that is not an object', () => {
+    renderSummary({ jsonRepresentation: spending('not-an-htlc') })
+
+    expect(screen.getByText('Claim HTLC')).toBeInTheDocument()
+  })
+
+  it.each([
+    [
+      'change addresses only',
+      { change: [OWN_CHANGE] },
+      OTHER_KEY,
+      'Refund HTLC',
+    ],
+    [
+      'receiving addresses only',
+      { receiving: [OWN_RECEIVING] },
+      OWN_RECEIVING,
+      'Claim HTLC',
+    ],
+  ])(
+    'reads the keys of a wallet that lists %s',
+    (_case, ownAddresses, spend_key, label) => {
+      renderSummary({
+        ownAddresses,
+        jsonRepresentation: spending({ spend_key, refund_key: OWN_CHANGE }),
+      })
+
+      expect(screen.getByText(label)).toBeInTheDocument()
+    },
+  )
 })

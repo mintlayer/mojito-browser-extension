@@ -1,0 +1,18 @@
+.link {
+  flex-shrink: 0;
+  align-self: center;
+  max-width: 260px;
+  min-height: 44px;
+  margin-top: 10px;
+  border: none;
+  background: none;
+  font: var(--mo-text-text-link);
+  color: var(--mo-ink-500);
+  text-align: center;
+  cursor: pointer;
+}
+
+.link:hover,
+.link:focus-visible {
+  color: var(--mo-ink-900);
+}

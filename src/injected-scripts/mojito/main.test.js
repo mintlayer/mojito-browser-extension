@@ -102,6 +102,115 @@ describe('window.mojito provider', () => {
     })
   })
 
+  describe('network', () => {
+    const injectOn = (network) => {
+      window.mojito = undefined
+      initMojito(APP_VERSION, network)
+    }
+
+    const announce = async (data, type = 'MINTLAYER_EVENT') => {
+      window.postMessage({ type, event: 'networkChanged', data }, '*')
+      await flushMessages()
+    }
+
+    it('starts on the network the site was connected on', () => {
+      injectOn('mainnet')
+
+      expect(window.mojito.network).toBe('mainnet')
+    })
+
+    it('starts on testnet when the wallet’s network is not known', () => {
+      injectOn('constructor')
+      expect(window.mojito.network).toBe('testnet')
+
+      injectOn(undefined)
+      expect(window.mojito.network).toBe('testnet')
+    })
+
+    it('does not move on a network event a page can post itself', async () => {
+      injectOn('testnet')
+
+      await announce({ network: 'mainnet' })
+
+      expect(window.mojito.network).toBe('testnet')
+    })
+
+    it('ignores messages that are not wallet events', async () => {
+      injectOn('testnet')
+
+      await announce({ network: 'mainnet' }, 'SOMETHING_ELSE')
+      window.postMessage(null, '*')
+      await flushMessages()
+
+      expect(window.mojito.network).toBe('testnet')
+    })
+  })
+
+  describe('waiting for the wallet', () => {
+    afterEach(() => {
+      jest.useRealTimers()
+    })
+
+    const outcome = (promise) => {
+      const seen = { settled: false, error: null }
+      promise.catch((error) => {
+        seen.settled = true
+        seen.error = error
+      })
+      return seen
+    }
+
+    it.each(['requestSecretHash', 'signTransaction'])(
+      'gives the user five minutes to answer %s',
+      async (method) => {
+        jest.useFakeTimers()
+        const seen = outcome(window.mojito.request(method, {}))
+
+        await jest.advanceTimersByTimeAsync(5 * 60 * 1000)
+        expect(seen.settled).toBe(false)
+
+        await jest.advanceTimersByTimeAsync(5000)
+        expect(seen.error.code).toBe('WALLET_NOT_FOUND')
+      },
+    )
+
+    it('gives up on a quick question after a minute', async () => {
+      jest.useFakeTimers()
+      const seen = outcome(window.mojito.request('version', {}))
+
+      await jest.advanceTimersByTimeAsync(60000)
+      expect(seen.error.code).toBe('WALLET_NOT_FOUND')
+    })
+  })
+
+  describe('wallet events', () => {
+    const ADDRESSES = { testnet: { receiving: ['tmt1qabc'], change: [] } }
+
+    const walletEvent = async (event, data) => {
+      window.postMessage({ type: 'MINTLAYER_EVENT', event, data }, '*')
+      await flushMessages()
+    }
+
+    it('forgets the addresses when the wallet revokes the session', async () => {
+      window.mojito.connectedAddresses = ADDRESSES
+      expect(window.mojito.isConnected()).toBe(true)
+
+      await walletEvent('disconnect', { origin: window.location.origin })
+
+      expect(window.mojito.connectedAddresses).toStrictEqual([])
+      expect(window.mojito.isConnected()).toBe(false)
+    })
+
+    it('keeps the addresses through other wallet events', async () => {
+      window.mojito.connectedAddresses = ADDRESSES
+
+      await walletEvent('networkChanged', { network: 'testnet' })
+      await walletEvent('accountsChanged', ADDRESSES)
+
+      expect(window.mojito.connectedAddresses).toBe(ADDRESSES)
+    })
+  })
+
   describe('connect', () => {
     it('resolves the session and tracks the per-network address map', async () => {
       const session = {

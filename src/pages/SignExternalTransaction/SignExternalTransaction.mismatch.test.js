@@ -147,7 +147,6 @@ jest.mock('@Contexts', () => {
       tokenMap: {},
       allNetworkTokensData: [],
     }),
-    TransactionContext: makeCtx({}),
     ExchangeRatesContext: makeCtx({}),
   }
 })
@@ -294,7 +293,7 @@ describe('SignTransactionPage — decimal vs signed-atoms reconciliation', () =>
     expect(screen.getByText(/Amount verification failed/)).toBeInTheDocument()
     expect(screen.getByTestId('approval-blocked')).toBeInTheDocument()
 
-    const approve = screen.getByText('Approve and return to page')
+    const approve = screen.getByTestId('review-confirm')
     expect(approve).toBeDisabled()
   })
 
@@ -306,18 +305,18 @@ describe('SignTransactionPage — decimal vs signed-atoms reconciliation', () =>
     ).not.toBeInTheDocument()
     expect(screen.queryByTestId('approval-blocked')).not.toBeInTheDocument()
 
-    expect(screen.getByText('Approve and return to page')).toBeEnabled()
+    expect(screen.getByTestId('review-confirm')).toBeEnabled()
     // the single destination pair carries the network ticker
     expect(
       within(screen.getByTestId('transaction-summary')).getByText('10 TML'),
     ).toBeInTheDocument()
 
     // an honest single-transfer request signs through the existing flow
-    fireEvent.click(screen.getByText('Approve and return to page'))
+    fireEvent.click(screen.getByTestId('review-confirm'))
     fireEvent.change(screen.getByPlaceholderText('Enter your password'), {
       target: { value: 'wallet-password' },
     })
-    fireEvent.click(screen.getByText('Approve'))
+    fireEvent.click(screen.getByTestId('review-send'))
 
     await waitFor(() =>
       expect(sendPopupResponse).toHaveBeenCalledWith({
@@ -337,7 +336,7 @@ describe('SignTransactionPage — decimal vs signed-atoms reconciliation', () =>
 
     // the page rendered (no ErrorBoundary wedge) and, the amounts being
     // consistent, approval stays reachable
-    const approve = screen.getByText('Approve and return to page')
+    const approve = screen.getByTestId('review-confirm')
     expect(approve).toBeInTheDocument()
     expect(approve).toBeEnabled()
     expect(screen.queryByTestId('approval-blocked')).not.toBeInTheDocument()
@@ -359,8 +358,8 @@ describe('SignTransactionPage — decimal vs signed-atoms reconciliation', () =>
     renderSignPage(request)
 
     // open the approval modal (password path — no passkey in this wallet)
-    fireEvent.click(screen.getByText('Approve and return to page'))
-    expect(screen.getByText('Re-enter your Password')).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('review-confirm'))
+    expect(screen.getByTestId('sign-password-sheet')).toBeInTheDocument()
 
     // claim mode was NOT entered: no HTLC secret field in the modal
     expect(screen.queryByText(/htlc secret/i)).not.toBeInTheDocument()
@@ -377,7 +376,7 @@ describe('SignTransactionPage — decimal vs signed-atoms reconciliation', () =>
     // fail closed: no crash, error shown, approve disabled
     expect(screen.getByTestId('approval-blocked')).toBeInTheDocument()
     expect(screen.getByText(/Amount verification failed/)).toBeInTheDocument()
-    expect(screen.getByText('Approve and return to page')).toBeDisabled()
+    expect(screen.getByTestId('review-confirm')).toBeDisabled()
   })
 
   // SECURITY REGRESSION: the entries INSIDE the legs are dApp-controlled
@@ -442,7 +441,7 @@ describe('SignTransactionPage — decimal vs signed-atoms reconciliation', () =>
 
     expect(screen.getByTestId('approval-blocked')).toBeInTheDocument()
     expect(screen.getByText(/Amount verification failed/)).toBeInTheDocument()
-    expect(screen.getByText('Approve and return to page')).toBeDisabled()
+    expect(screen.getByTestId('review-confirm')).toBeDisabled()
   })
 
   // SECURITY REGRESSION: a non-string intent is an object, which cannot be
@@ -461,7 +460,7 @@ describe('SignTransactionPage — decimal vs signed-atoms reconciliation', () =>
 
     expect(screen.getByTestId('approval-blocked')).toBeInTheDocument()
     expect(screen.getByText(/Amount verification failed/)).toBeInTheDocument()
-    expect(screen.getByText('Approve and return to page')).toBeDisabled()
+    expect(screen.getByTestId('review-confirm')).toBeDisabled()
     expect(screen.queryByTestId('intent-raw')).not.toBeInTheDocument()
   })
 
@@ -483,7 +482,7 @@ describe('SignTransactionPage — decimal vs signed-atoms reconciliation', () =>
     expect(within(summary).getByText('Transaction')).toBeInTheDocument()
     expect(within(summary).queryByText('Amount')).not.toBeInTheDocument()
     expect(within(summary).queryByText('Network fee')).not.toBeInTheDocument()
-    expect(screen.getByText('Approve and return to page')).toBeDisabled()
+    expect(screen.getByTestId('review-confirm')).toBeDisabled()
   })
 })
 
@@ -620,7 +619,7 @@ describe('SignTransactionPage — value-bearing outputs tagged with a wallet add
 
       // the payload is consistent and legitimate: nothing is blocked
       expect(screen.queryByTestId('approval-blocked')).not.toBeInTheDocument()
-      expect(screen.getByText('Approve and return to page')).toBeEnabled()
+      expect(screen.getByTestId('review-confirm')).toBeEnabled()
     },
   )
 })
@@ -690,7 +689,7 @@ describe('SignTransactionPage — htlc output key ownership on the approval', ()
     )
     // informational only: the request stays approvable
     expect(screen.queryByTestId('approval-blocked')).not.toBeInTheDocument()
-    expect(screen.getByText('Approve and return to page')).toBeEnabled()
+    expect(screen.getByTestId('review-confirm')).toBeEnabled()
   })
 
   it('flips the labels when the claim key is foreign and the refund key is the wallet', () => {
@@ -711,7 +710,7 @@ describe('SignTransactionPage — htlc output key ownership on the approval', ()
       within(summary).getByText(CLAIM_ROW_LABEL).nextElementSibling
     expect(foreignClaimValue).toHaveTextContent(shown(DAPP_CLAIM_KEY))
     expect(foreignClaimValue).toHaveTextContent('— escrows 16071.486043 TML')
-    expect(screen.getByText('Approve and return to page')).toBeEnabled()
+    expect(screen.getByTestId('review-confirm')).toBeEnabled()
   })
 
   it('labels both keys as not this wallet and still signs as before', async () => {
@@ -728,14 +727,14 @@ describe('SignTransactionPage — htlc output key ownership on the approval', ()
     ).not.toBeInTheDocument()
     // non-blocking by design: both keys foreign, approval stays reachable
     expect(screen.queryByTestId('approval-blocked')).not.toBeInTheDocument()
-    expect(screen.getByText('Approve and return to page')).toBeEnabled()
+    expect(screen.getByTestId('review-confirm')).toBeEnabled()
 
     // the approval flow is unchanged: password, then the same signed answer
-    fireEvent.click(screen.getByText('Approve and return to page'))
+    fireEvent.click(screen.getByTestId('review-confirm'))
     fireEvent.change(screen.getByPlaceholderText('Enter your password'), {
       target: { value: 'wallet-password' },
     })
-    fireEvent.click(screen.getByText('Approve'))
+    fireEvent.click(screen.getByTestId('review-send'))
 
     await waitFor(() =>
       expect(sendPopupResponse).toHaveBeenCalledWith({
@@ -768,7 +767,7 @@ describe('SignTransactionPage — htlc output key ownership on the approval', ()
       within(summary).getByText(`${CLAIM_ROW_LABEL} (your address)`)
         .nextElementSibling,
     ).toHaveTextContent('— escrows 16071.486043 TML')
-    expect(screen.getByText('Approve and return to page')).toBeDisabled()
+    expect(screen.getByTestId('review-confirm')).toBeDisabled()
   })
 })
 
@@ -820,7 +819,7 @@ describe('SignTransactionPage — one To and Amount pair per destination', () =>
     expect(amounts[0].nextElementSibling).toHaveTextContent(/^0 TML$/)
     expect(amounts[1].nextElementSibling).toHaveTextContent(/^100 TML$/)
     expect(screen.queryByTestId('approval-blocked')).not.toBeInTheDocument()
-    expect(screen.getByText('Approve and return to page')).toBeEnabled()
+    expect(screen.getByTestId('review-confirm')).toBeEnabled()
   })
 
   // A lying leg blocks the whole approval, with the error on the row of the
@@ -846,12 +845,12 @@ describe('SignTransactionPage — one To and Amount pair per destination', () =>
     expect(amounts[1].nextElementSibling).toHaveTextContent(
       'will sign 0.00000000001 TML',
     )
-    const approve = screen.getByText('Approve and return to page')
+    const approve = screen.getByTestId('review-confirm')
     expect(approve).toBeDisabled()
 
     // a click on the disabled button opens nothing and reaches no signer
     fireEvent.click(approve)
-    expect(screen.queryByText('Re-enter your Password')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('sign-password-sheet')).not.toBeInTheDocument()
     expect(SignTxHelpers.getTransactionBINrepresentation).not.toHaveBeenCalled()
     expect(sendPopupResponse).not.toHaveBeenCalled()
   })
@@ -883,7 +882,7 @@ const withLeaf = (root, path, replacement) => {
 
 // The page generates the HTLC secret itself and, for an Htlc OUTPUT whose
 // secret hash is missing, overwrites secret_hash.hex/.string before display
-// (the "HTLC Secret Generated" section appears) — a shadow planted exactly
+// (the HTLC secret card appears) — a shadow planted exactly
 // there never reaches the screen, so that output leaf is not expected to
 // block. The wallet never overwrites anything on an input.
 const isGeneratedSecretField = (path) =>
@@ -917,12 +916,12 @@ describe('SignTransactionPage — every payload leaf replaced by a primitive-sha
       renderSignPage(request)
 
       // the page rendered (no ErrorBoundary wedge) and Decline is reachable
-      expect(screen.getByText('Decline')).toBeInTheDocument()
-      const approve = screen.getByText('Approve and return to page')
+      expect(screen.getByTestId('review-decline')).toBeInTheDocument()
+      const approve = screen.getByTestId('review-confirm')
       const overwritten =
         path[0] === 'outputs' &&
         isGeneratedSecretField(path) &&
-        screen.queryByText('HTLC Secret Generated') !== null
+        screen.queryByTestId('htlc-secret') !== null
       if ((path[0] === 'inputs' || path[0] === 'outputs') && !overwritten) {
         expect(screen.getByTestId('approval-blocked')).toBeInTheDocument()
         expect(
@@ -975,8 +974,8 @@ describe('SignTransactionPage — every request field replaced by a non-string v
         }
 
         try {
-          const approve = screen.getByText('Approve and return to page')
-          expect(screen.getByText('Decline')).toBeInTheDocument()
+          const approve = screen.getByTestId('review-confirm')
+          expect(screen.getByTestId('review-decline')).toBeInTheDocument()
           if (expectation === 'blocked') {
             expect(screen.getByTestId('approval-blocked')).toBeInTheDocument()
             expect(approve).toBeDisabled()
@@ -1104,7 +1103,7 @@ describe('SignTransactionPage — locked outputs returning to this wallet', () =
     expect(within(summary).getByText('0 TML')).toBeInTheDocument()
 
     expect(screen.queryByTestId('approval-blocked')).not.toBeInTheDocument()
-    expect(screen.getByText('Approve and return to page')).toBeEnabled()
+    expect(screen.getByTestId('review-confirm')).toBeEnabled()
   })
 
   it('blocks a lying decimal on the payment leg and keeps the locked row', () => {
@@ -1130,7 +1129,7 @@ describe('SignTransactionPage — locked outputs returning to this wallet', () =
       `99 TML, ${UNTIL_2100_TEXT}`,
     )
     expect(screen.getByText(/Amount verification failed/)).toBeInTheDocument()
-    expect(screen.getByText('Approve and return to page')).toBeDisabled()
+    expect(screen.getByTestId('review-confirm')).toBeDisabled()
   })
 
   it('blocks a lying decimal on the locked amount', () => {
@@ -1144,7 +1143,7 @@ describe('SignTransactionPage — locked outputs returning to this wallet', () =
     const summary = screen.getByTestId('transaction-summary')
     expect(screen.getByTestId('approval-blocked')).toBeInTheDocument()
     expect(screen.getByText(/Amount verification failed/)).toBeInTheDocument()
-    expect(screen.getByText('Approve and return to page')).toBeDisabled()
+    expect(screen.getByTestId('review-confirm')).toBeDisabled()
     expect(lockedRowValue(summary)).toHaveTextContent(
       `will sign 99 TML, ${UNTIL_2100_TEXT}`,
     )
@@ -1171,7 +1170,7 @@ describe('SignTransactionPage — locked outputs returning to this wallet', () =
     expect(within(summary).queryByText('Amount')).not.toBeInTheDocument()
     expect(within(summary).queryByText('To')).not.toBeInTheDocument()
     expect(screen.queryByTestId('approval-blocked')).not.toBeInTheDocument()
-    expect(screen.getByText('Approve and return to page')).toBeEnabled()
+    expect(screen.getByTestId('review-confirm')).toBeEnabled()
   })
 
   // A delegation withdrawal as the SDK builds it: one DelegationBalance
@@ -1216,11 +1215,11 @@ describe('SignTransactionPage — locked outputs returning to this wallet', () =
     expect(screen.queryByTestId('approval-blocked')).not.toBeInTheDocument()
 
     // the password approval path reaches the signer and answers the site
-    fireEvent.click(screen.getByText('Approve and return to page'))
+    fireEvent.click(screen.getByTestId('review-confirm'))
     fireEvent.change(screen.getByPlaceholderText('Enter your password'), {
       target: { value: 'wallet-password' },
     })
-    fireEvent.click(screen.getByText('Approve'))
+    fireEvent.click(screen.getByTestId('review-send'))
 
     await waitFor(() =>
       expect(sendPopupResponse).toHaveBeenCalledWith({
@@ -1270,12 +1269,12 @@ describe('SignTransactionPage — locked outputs returning to this wallet', () =
     expect(lockedRowValue(summary)).toHaveTextContent(LOCK_UNREADABLE)
     expect(screen.getByTestId('approval-blocked')).toBeInTheDocument()
     expect(screen.getByText(/Amount verification failed/)).toBeInTheDocument()
-    const approve = screen.getByText('Approve and return to page')
+    const approve = screen.getByTestId('review-confirm')
     expect(approve).toBeDisabled()
 
     // a click on the disabled button opens nothing and reaches no signer
     fireEvent.click(approve)
-    expect(screen.queryByText('Re-enter your Password')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('sign-password-sheet')).not.toBeInTheDocument()
     expect(SignTxHelpers.getTransactionBINrepresentation).not.toHaveBeenCalled()
     expect(sendPopupResponse).not.toHaveBeenCalled()
   })
@@ -1314,7 +1313,7 @@ describe('SignTransactionPage — locked outputs returning to this wallet', () =
     ).toBeInTheDocument()
     expect(within(summary).queryByText(/until /)).not.toBeInTheDocument()
     expect(screen.queryByTestId('approval-blocked')).not.toBeInTheDocument()
-    expect(screen.getByText('Approve and return to page')).toBeEnabled()
+    expect(screen.getByTestId('review-confirm')).toBeEnabled()
   })
 
   // The signer has to encode every LockThenTransfer lock it meets — on an
@@ -1380,7 +1379,7 @@ describe('SignTransactionPage — locked outputs returning to this wallet', () =
     ],
   ])('blocks approval on %s', (_description, request, rowLabel) => {
     expect(() => renderSignPage(request)).not.toThrow()
-    expect(screen.getByText('Decline')).toBeInTheDocument()
+    expect(screen.getByTestId('review-decline')).toBeInTheDocument()
 
     const summary = screen.getByTestId('transaction-summary')
     // the row that names the unreadable lock — beside a destination pair
@@ -1392,12 +1391,12 @@ describe('SignTransactionPage — locked outputs returning to this wallet', () =
     expect(errorRow).toHaveTextContent(LOCK_UNREADABLE)
     expect(screen.getByTestId('approval-blocked')).toBeInTheDocument()
     expect(screen.getByText(/Amount verification failed/)).toBeInTheDocument()
-    const approve = screen.getByText('Approve and return to page')
+    const approve = screen.getByTestId('review-confirm')
     expect(approve).toBeDisabled()
 
     // a click on the disabled button opens nothing and reaches no signer
     fireEvent.click(approve)
-    expect(screen.queryByText('Re-enter your Password')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('sign-password-sheet')).not.toBeInTheDocument()
     expect(SignTxHelpers.getTransactionBINrepresentation).not.toHaveBeenCalled()
     expect(sendPopupResponse).not.toHaveBeenCalled()
   })
@@ -1457,10 +1456,10 @@ describe('SignTransactionPage — order fill amounts this wallet cannot display'
     expect(screen.getByText(/Amount verification failed/)).toBeInTheDocument()
 
     // a click on the disabled button opens nothing and reaches no signer
-    const approve = screen.getByText('Approve and return to page')
+    const approve = screen.getByTestId('review-confirm')
     expect(approve).toBeDisabled()
     fireEvent.click(approve)
-    expect(screen.queryByText('Re-enter your Password')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('sign-password-sheet')).not.toBeInTheDocument()
     expect(SignTxHelpers.getTransactionBINrepresentation).not.toHaveBeenCalled()
     expect(sendPopupResponse).not.toHaveBeenCalled()
   })
@@ -1485,13 +1484,13 @@ describe('SignTransactionPage — order fill amounts this wallet cannot display'
     // bare atom string, no scale in the payload → shown verbatim
     expect(fillRowValue(summary)).toHaveTextContent('1000000000000')
     expect(screen.queryByTestId('approval-blocked')).not.toBeInTheDocument()
-    expect(screen.getByText('Approve and return to page')).toBeEnabled()
+    expect(screen.getByTestId('review-confirm')).toBeEnabled()
 
-    fireEvent.click(screen.getByText('Approve and return to page'))
+    fireEvent.click(screen.getByTestId('review-confirm'))
     fireEvent.change(screen.getByPlaceholderText('Enter your password'), {
       target: { value: 'wallet-password' },
     })
-    fireEvent.click(screen.getByText('Approve'))
+    fireEvent.click(screen.getByTestId('review-send'))
 
     await waitFor(() =>
       expect(sendPopupResponse).toHaveBeenCalledWith({
@@ -1543,6 +1542,6 @@ describe('SignTransactionPage — order fill amounts this wallet cannot display'
     const summary = screen.getByTestId('transaction-summary')
     expect(within(summary).queryByText('Order fill')).not.toBeInTheDocument()
     expect(screen.queryByTestId('approval-blocked')).not.toBeInTheDocument()
-    expect(screen.getByText('Approve and return to page')).toBeEnabled()
+    expect(screen.getByTestId('review-confirm')).toBeEnabled()
   })
 })

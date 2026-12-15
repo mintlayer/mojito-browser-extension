@@ -76,7 +76,7 @@
 }
 
 .addButton:hover {
-  border-color: oklch(0.82 0.16 70 / 0.5);
+  border-color: var(--mo-accent);
   background: var(--be-amber-soft);
   color: var(--be-amber);
 }

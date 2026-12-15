@@ -1,0 +1,60 @@
+.block {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  flex-shrink: 0;
+}
+
+.label {
+  margin-bottom: 10px;
+  font: var(--mo-text-mono-caption);
+  letter-spacing: var(--mo-tracking-mono-caption);
+  text-transform: var(--mo-case-mono-caption);
+  color: var(--mo-ink-400);
+}
+
+.amount {
+  font: var(--mo-text-balance-hero);
+  letter-spacing: var(--mo-tracking-balance-hero);
+  font-variant-numeric: tabular-nums;
+  color: var(--mo-ink-900);
+}
+
+.fraction {
+  font: var(--mo-text-balance-fraction);
+  letter-spacing: var(--mo-tracking-balance-fraction);
+  color: var(--mo-ink-400);
+}
+
+.chip {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 12px;
+  padding: 6px 12px;
+  border-radius: var(--mo-radius-pill);
+  background: var(--mo-accent-soft);
+}
+
+.chipLabel {
+  font: var(--mo-text-mono-badge);
+  letter-spacing: var(--mo-tracking-mono-badge);
+  text-transform: var(--mo-case-mono-badge);
+  color: var(--mo-ink-400);
+}
+
+.change {
+  font: var(--mo-text-delta);
+}
+
+.up {
+  color: var(--mo-accent);
+}
+
+.down {
+  color: var(--mo-danger);
+}
+
+.flat {
+  color: var(--mo-ink-400);
+}

@@ -1,0 +1,84 @@
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 13px 14px;
+  border: none;
+  background: none;
+  text-align: left;
+}
+
+.pressable {
+  cursor: pointer;
+}
+
+.pressable:hover {
+  background: var(--mo-ink-50);
+}
+
+.iconBox {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+}
+
+.iconBox * {
+  color: inherit;
+}
+
+.default {
+  background: var(--mo-accent-soft);
+  color: var(--mo-accent);
+}
+
+.danger {
+  background: var(--mo-danger-soft);
+  color: var(--mo-danger);
+}
+
+.text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.title,
+.subtitle {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.title {
+  font: var(--mo-text-setting-title);
+  letter-spacing: var(--mo-tracking-setting-title);
+  color: var(--mo-ink-900);
+}
+
+.subtitle {
+  margin-top: 2px;
+  font: var(--mo-text-setting-note);
+  color: var(--mo-ink-500);
+}
+
+.subtitleDanger {
+  color: var(--mo-danger);
+  white-space: normal;
+}
+
+.value {
+  flex-shrink: 0;
+  font: var(--mo-text-setting-value);
+  color: var(--mo-ink-500);
+}
+
+.chevron {
+  color: var(--mo-ink-400);
+}

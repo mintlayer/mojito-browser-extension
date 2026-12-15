@@ -1,0 +1,44 @@
+.header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-top: 2px;
+  flex-shrink: 0;
+}
+
+.name {
+  min-width: 0;
+  padding: 6px 0 6px 2px;
+  font: var(--mo-text-wallet-name);
+  letter-spacing: var(--mo-tracking-wallet-name);
+  color: var(--mo-ink-900);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.iconButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border: none;
+  border-radius: var(--mo-radius-pill);
+  background: none;
+  color: var(--mo-ink-900);
+  cursor: pointer;
+}
+
+.iconButton * {
+  color: inherit;
+}
+
+.iconButton:hover {
+  background: var(--mo-ink-50);
+}

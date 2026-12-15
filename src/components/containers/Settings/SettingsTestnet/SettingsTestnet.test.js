@@ -4,16 +4,20 @@ import SettingsTestnet from './SettingsTestnet.tsx'
 import { SettingsContext, MintlayerContext, AccountContext } from '@Contexts'
 import { BrowserRouter } from 'react-router'
 
-const toggleNetworkType = jest.fn()
-const logout = jest.fn()
-
-test('Render Inputs list item', async () => {
+const renderRow = (networkType = 'mainnet') => {
+  const handlers = {
+    toggleNetworkType: jest.fn(),
+    logout: jest.fn(),
+    setAllDataFetching: jest.fn(),
+  }
   render(
-    <AccountContext.Provider value={{ logout }}>
+    <AccountContext.Provider value={{ logout: handlers.logout }}>
       <SettingsContext.Provider
-        value={{ networkType: 'mainnet', toggleNetworkType }}
+        value={{ networkType, toggleNetworkType: handlers.toggleNetworkType }}
       >
-        <MintlayerContext.Provider value={{ setAllDataFetching: jest.fn() }}>
+        <MintlayerContext.Provider
+          value={{ setAllDataFetching: handlers.setAllDataFetching }}
+        >
           <BrowserRouter>
             <SettingsTestnet />
           </BrowserRouter>
@@ -21,30 +25,39 @@ test('Render Inputs list item', async () => {
       </SettingsContext.Provider>
     </AccountContext.Provider>,
   )
-  const component = screen.getByTestId('settings-testnet')
-  const text = screen.getByTestId('title')
+  return handlers
+}
 
-  expect(component).toBeInTheDocument()
-  expect(text).toBeInTheDocument()
-  expect(text).not.toBeEmptyDOMElement()
+test('shows the active network on the row', () => {
+  renderRow('testnet')
+  expect(screen.getByTestId('settings-testnet')).toHaveTextContent('Testnet')
 })
 
-test('toggles the network type', () => {
-  render(
-    <AccountContext.Provider value={{ logout }}>
-      <SettingsContext.Provider
-        value={{ networkType: 'mainnet', toggleNetworkType }}
-      >
-        <MintlayerContext.Provider value={{ setAllDataFetching: jest.fn() }}>
-          <BrowserRouter>
-            <SettingsTestnet />
-          </BrowserRouter>
-        </MintlayerContext.Provider>
-      </SettingsContext.Provider>
-    </AccountContext.Provider>,
-  )
-  const testnetButton = screen.getByText('Testnet')
-
-  fireEvent.click(testnetButton)
+test('switching to the other network signs out', () => {
+  const { toggleNetworkType, logout, setAllDataFetching } = renderRow()
+  fireEvent.click(screen.getByTestId('settings-testnet'))
+  fireEvent.click(screen.getByRole('radio', { name: /Testnet/ }))
+  expect(setAllDataFetching).toHaveBeenCalledWith(false)
   expect(toggleNetworkType).toHaveBeenCalled()
+  expect(logout).toHaveBeenCalled()
+})
+
+test('picking the network already active changes nothing', () => {
+  const { toggleNetworkType, logout } = renderRow()
+  fireEvent.click(screen.getByTestId('settings-testnet'))
+  fireEvent.click(screen.getByRole('radio', { name: /Mainnet/ }))
+  expect(toggleNetworkType).not.toHaveBeenCalled()
+  expect(logout).not.toHaveBeenCalled()
+})
+
+test('closing the picker keeps the network', () => {
+  const { toggleNetworkType, logout } = renderRow()
+  fireEvent.click(screen.getByTestId('settings-testnet'))
+
+  fireEvent.click(document.querySelector('.backdrop'))
+
+  expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument()
+  expect(toggleNetworkType).not.toHaveBeenCalled()
+  expect(logout).not.toHaveBeenCalled()
+  expect(screen.getByTestId('settings-testnet')).toHaveTextContent('Mainnet')
 })

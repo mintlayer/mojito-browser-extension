@@ -1,4 +1,4 @@
-import React, { useEffect, useContext } from 'react'
+import React, { useContext } from 'react'
 import { SignTransaction as SignTxHelpers } from '@Helpers'
 import './InternalTransactionPreview.css'
 
@@ -64,7 +64,6 @@ const NetworkFee = ({ fee }) => {
 }
 
 const TransferDetails = ({ transactionData, ownAddresses }) => {
-  const { setTxPreviewInfo } = useContext(MintlayerContext)
   const JSONRepresentation = transactionData.data.txData.JSONRepresentation
   const fee = JSONRepresentation.fee?.decimal
 
@@ -89,18 +88,6 @@ const TransferDetails = ({ transactionData, ownAddresses }) => {
       : null
 
   const outputToUse = relevantOutput || fallbackOutput
-
-  useEffect(() => {
-    if (outputToUse) {
-      setTxPreviewInfo({
-        action: title,
-        destination: outputToUse.destination,
-        tokenId: tokenId,
-        amount: outputToUse.value?.amount?.decimal,
-        fee: fee,
-      })
-    }
-  }, [outputToUse, setTxPreviewInfo, title, tokenId, fee])
 
   if (!outputToUse) {
     return (
@@ -144,25 +131,12 @@ const TransferDetails = ({ transactionData, ownAddresses }) => {
 }
 
 const FreezeTokenDetails = ({ transactionData, unfreeze }) => {
-  const { setTxPreviewInfo } = useContext(MintlayerContext)
   const JSONRepresentation = transactionData.data.txData.JSONRepresentation
   const fee = JSONRepresentation.fee?.decimal
 
   const inputWithToken = JSONRepresentation.inputs.find(
     (input) => input.input?.token_id,
   )
-  const tokenId = inputWithToken?.input?.token_id
-
-  useEffect(() => {
-    if (!tokenId) return
-    setTxPreviewInfo({
-      action: unfreeze ? 'Unfreeze token' : 'Freeze token',
-      destination: '',
-      tokenId: tokenId,
-      amount: '',
-      fee: fee,
-    })
-  }, [tokenId, unfreeze, fee, setTxPreviewInfo])
 
   if (!inputWithToken) {
     return (
@@ -200,25 +174,12 @@ const FreezeTokenDetails = ({ transactionData, unfreeze }) => {
 }
 
 const ChangeTokenMetadata = ({ transactionData }) => {
-  const { setTxPreviewInfo } = useContext(MintlayerContext)
   const JSONRepresentation = transactionData.data.txData.JSONRepresentation
   const fee = JSONRepresentation.fee?.decimal
 
   const inputWithToken = JSONRepresentation.inputs.find(
     (input) => input.input?.token_id,
   )
-  const tokenId = inputWithToken?.input?.token_id
-
-  useEffect(() => {
-    if (!tokenId) return
-    setTxPreviewInfo({
-      action: 'Change token metadata',
-      destination: '',
-      tokenId: tokenId,
-      amount: '',
-      fee: fee,
-    })
-  }, [tokenId, fee, setTxPreviewInfo])
 
   if (!inputWithToken) {
     return (
@@ -558,22 +519,12 @@ const DataDeposit = ({ transactionData }) => {
 }
 
 const CreateDelegationId = ({ transactionData }) => {
-  const { setTxPreviewInfo } = useContext(MintlayerContext)
   const JSONRepresentation = transactionData.data.txData.JSONRepresentation
   const fee = JSONRepresentation.fee?.decimal
 
   const outputWithCreateDelegation = JSONRepresentation.outputs.find(
     (output) => output.type === 'CreateDelegationId',
   )
-
-  useEffect(() => {
-    if (!outputWithCreateDelegation) return
-    setTxPreviewInfo({
-      action: 'Create Delegation',
-      destination: outputWithCreateDelegation.pool_id,
-      fee: fee,
-    })
-  }, [outputWithCreateDelegation, setTxPreviewInfo, fee])
 
   if (!outputWithCreateDelegation) {
     return (
@@ -599,23 +550,12 @@ const CreateDelegationId = ({ transactionData }) => {
 }
 
 const DelegateStaking = ({ transactionData }) => {
-  const { setTxPreviewInfo } = useContext(MintlayerContext)
   const JSONRepresentation = transactionData.data.txData.JSONRepresentation
   const fee = JSONRepresentation.fee?.decimal
 
   const outputWithStaking = JSONRepresentation.outputs.find(
     (output) => output.type === 'DelegateStaking',
   )
-
-  useEffect(() => {
-    if (!outputWithStaking) return
-    setTxPreviewInfo({
-      action: 'Delegate Staking',
-      destination: outputWithStaking.delegation_id,
-      amount: outputWithStaking.amount?.decimal,
-      fee: fee,
-    })
-  }, [outputWithStaking, setTxPreviewInfo, fee])
 
   if (!outputWithStaking) {
     return (
@@ -643,23 +583,12 @@ const DelegateStaking = ({ transactionData }) => {
 }
 
 const DelegateWithdraw = ({ transactionData }) => {
-  const { setTxPreviewInfo } = useContext(MintlayerContext)
   const JSONRepresentation = transactionData.data.txData.JSONRepresentation
   const fee = JSONRepresentation.fee?.decimal
 
   const inputWithWithdraw = JSONRepresentation.inputs.find(
     (input) => input.input?.account_type === 'DelegationBalance',
   )?.input
-
-  useEffect(() => {
-    if (!inputWithWithdraw) return
-    setTxPreviewInfo({
-      action: 'Withdraw from delegation',
-      destination: inputWithWithdraw.delegation_id,
-      amount: inputWithWithdraw.amount?.decimal,
-      fee: fee,
-    })
-  }, [inputWithWithdraw, setTxPreviewInfo, fee])
 
   if (!inputWithWithdraw) {
     return (

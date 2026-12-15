@@ -6,7 +6,8 @@ export {
   runtime,
   storage,
   sendPopupResponse,
-  notifyWalletLocked,
-  stampWalletLock,
-  stampGrantsRevoked,
+  notifyAccountDeleted,
+  stampWalletAccount,
+  refreshSiteSession,
+  holdApprovalPanel,
 } from './Browser'

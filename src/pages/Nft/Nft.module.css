@@ -1,6 +1,9 @@
 .nftPage {
   display: flex;
   flex-direction: column;
+  width: 100%;
+  max-width: var(--page-max-width);
+  margin: 0 auto;
   height: 100%;
   gap: 12px;
 }

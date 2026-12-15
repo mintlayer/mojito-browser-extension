@@ -14,14 +14,14 @@
   gap: 6px;
 }
 
-.amount {
+.summary .amount {
   font-weight: 700;
   color: var(--be-text-0);
 }
 
 /* Fail-closed verification error shown in place of an amount/fee the
    payload's `.decimal` label failed to reconcile with the signed `.atoms`. */
-.amountError {
+.summary .amountError {
   font-weight: 700;
   color: #c0392b;
   overflow-wrap: anywhere;

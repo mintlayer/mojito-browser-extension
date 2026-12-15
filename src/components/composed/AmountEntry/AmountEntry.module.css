@@ -1,0 +1,92 @@
+.amountBox {
+  display: flex;
+  max-width: 100%;
+  align-items: baseline;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 36px;
+}
+
+.amountInput {
+  min-width: 1ch;
+  max-width: 100%;
+  field-sizing: content;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  font: var(--mo-text-amount-review);
+  letter-spacing: var(--mo-tracking-amount-review);
+  font-variant-numeric: tabular-nums;
+  color: var(--mo-ink-900);
+  text-align: center;
+  outline: none;
+}
+
+.amountInput:focus-visible {
+  border-bottom-color: var(--mo-accent);
+}
+
+.amountInput::placeholder {
+  color: var(--mo-ink-400);
+}
+
+.amountUnit {
+  flex-shrink: 0;
+  font: var(--mo-text-amount-ticker);
+  color: var(--mo-ink-400);
+}
+
+.flip {
+  display: inline-flex;
+  align-self: center;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 7px 12px;
+  border: 1px solid var(--mo-border);
+  border-radius: var(--mo-radius-pill);
+  background: var(--mo-surface);
+  font: var(--mo-text-unit-flip);
+  color: var(--mo-ink-500);
+  cursor: pointer;
+}
+
+.flip:hover {
+  border-color: var(--mo-accent);
+  color: var(--mo-accent);
+}
+
+.flip svg,
+.flip svg * {
+  color: inherit;
+}
+
+.available {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 22px;
+  font: var(--mo-text-available-note);
+  color: var(--mo-ink-500);
+}
+
+.available span {
+  font: inherit;
+  color: inherit;
+}
+
+.max {
+  padding: 4px 10px;
+  border: 1px solid var(--mo-pill-border);
+  border-radius: var(--mo-radius-pill);
+  background: var(--mo-accent-soft);
+  font: var(--mo-text-mono-pill);
+  color: var(--mo-accent);
+  cursor: pointer;
+}
+
+.max:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

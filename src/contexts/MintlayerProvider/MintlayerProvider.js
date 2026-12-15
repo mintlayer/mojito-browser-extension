@@ -1,5 +1,6 @@
 import React, {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useRef,
@@ -9,9 +10,17 @@ import Decimal from 'decimal.js'
 
 import { AccountContext, SettingsContext } from '@Contexts'
 import { AppInfo } from '@Constants'
-import { ML, isAbortError } from '@Helpers'
+import {
+  ML,
+  Pending,
+  Staking,
+  TransactionAmounts,
+  isAbortError,
+} from '@Helpers'
 import { Mintlayer } from '@APIs'
 import { LocalStorageService } from '@Storage'
+import useDepsChanged from 'src/hooks/UseDepsChanged/useDepsChanged'
+import useSiteSessionRefresh from 'src/hooks/UseSiteSessionRefresh/useSiteSessionRefresh'
 
 const MintlayerContext = createContext()
 
@@ -53,19 +62,24 @@ class InMemoryAccountProvider {
 }
 
 const MintlayerProvider = ({ value: propValue, children }) => {
-  const { addresses, accountID, accountName } = useContext(AccountContext)
+  const { addresses, accountID } = useContext(AccountContext)
   const { networkType } = useContext(SettingsContext)
   const currentMlAddresses = addresses.mlAddresses
-  const [txPreviewInfo, setTxPreviewInfo] = useState(null)
-  const [currentAccountId, setCurrentAccountId] = useState('')
   const [onlineHeight, setOnlineHeight] = useState(0)
   const [currentHeight, setCurrentHeight] = useState(0)
   const [currentNetworkType, setCurrentNetworkType] = useState(networkType)
   const [balance, setBalance] = useState(0)
   const [tokenBalances, setTokenBalances] = useState({})
   const [allNetworkTokensData, setAllNetworkTokensData] = useState([])
+  const [dexTokensData, setDexTokensData] = useState([])
   const [lockedBalance, setLockedBalance] = useState(0)
   const [unusedAddresses, setUnusedAddresses] = useState({})
+  useSiteSessionRefresh({
+    account: accountID,
+    network: networkType,
+    ml: currentMlAddresses,
+    nextChange: unusedAddresses.change,
+  })
   const [utxos, setUtxos] = useState([])
   const [nftData, setNftData] = useState([])
   const [nftInitialUtxos, setNftInitialUtxos] = useState([])
@@ -76,7 +90,6 @@ const MintlayerProvider = ({ value: propValue, children }) => {
   const [addressData, setAddressData] = useState([])
 
   const [mlDelegationList, setMlDelegationList] = useState([])
-  const [mlDelegationsBalance, setMlDelegationsBalance] = useState(0)
 
   const [fetchingBalances, setFetchingBalances] = useState(true)
   const [fetchingUtxos, setFetchingUtxos] = useState(true)
@@ -85,78 +98,11 @@ const MintlayerProvider = ({ value: propValue, children }) => {
   const [fetchingTokens, setFetchingTokens] = useState(true)
   const [fetchingNft, setFetchingNft] = useState(true)
   const [allDataFetching, setAllDataFetching] = useState(false)
-  const [ordersPairInfo, setOrdersPairInfo] = useState([])
   const [tokenMap, setTokenMap] = useState({})
-  const [orderPairLoading, setOrderPairLoading] = useState(false)
-  const [fetchError, setFetchError] = useState(null)
   // Ref-based mutex: state updates are async, so two overlapping effects
   // could both pass an allDataFetching state guard and interleave runs.
   const fetchAllDataRunningRef = useRef(false)
   const fetchAllDataPromiseRef = useRef(null)
-
-  const fetchOrdersPairInfo = async (orderPair, amount) => {
-    setOrderPairLoading(true)
-    try {
-      return await fetchOrdersPairInfoInner(orderPair, amount)
-    } catch (error) {
-      console.error('Failed to fetch orders pair info:', error)
-      setOrdersPairInfo([])
-      return []
-    } finally {
-      setOrderPairLoading(false)
-    }
-  }
-
-  const fetchOrdersPairInfoInner = async (orderPair, amount) => {
-    const coinTicker =
-      networkType === AppInfo.NETWORK_TYPES.TESTNET ? 'TML' : 'ML'
-    const swapPairsCurrency = orderPair.split('_')
-    const minAskBalance = Number(amount) || 0
-    const ordersPairInfo = await Mintlayer.getOrdersListByPair(orderPair)
-    if (!ordersPairInfo || ordersPairInfo.length === 0) {
-      console.log('No orders found for this pair')
-      setOrderPairLoading(false)
-      setOrdersPairInfo([])
-      return []
-    }
-    if (ordersPairInfo && ordersPairInfo.length > 0) {
-      const pairWIthTikers = ordersPairInfo.reduce((acc, order) => {
-        if (
-          ((order.ask_currency.type === 'Coin' &&
-            swapPairsCurrency[0] === coinTicker) ||
-            (order.ask_currency.token_id &&
-              order.ask_currency.token_id === swapPairsCurrency[0])) &&
-          Number(order.ask_balance.decimal) >= minAskBalance
-        ) {
-          acc.push({
-            ...order,
-            ask_currency: {
-              ...order.ask_currency,
-              ticker:
-                order.ask_currency.type === 'Coin'
-                  ? coinTicker
-                  : tokenMap[order.ask_currency.token_id] || '',
-            },
-            give_currency: {
-              ...order.give_currency,
-              ticker:
-                order.give_currency.type === 'Coin'
-                  ? coinTicker
-                  : tokenMap[order.give_currency.token_id] || '',
-            },
-            quote_rate: ML.calculateExchangeRate(
-              order.ask_balance.decimal,
-              order.give_balance.decimal,
-            ),
-          })
-        }
-        return acc
-      }, [])
-      setOrdersPairInfo(pairWIthTikers)
-      setOrderPairLoading(false)
-      return pairWIthTikers
-    }
-  }
 
   const runFetchAllData = async () => {
     try {
@@ -323,6 +269,22 @@ const MintlayerProvider = ({ value: propValue, children }) => {
           }
         })
 
+      const noted = Pending.readPending(accountID, networkType)
+      const history = new Set(transaction_ids)
+      const waiting = noted.filter((note) => !history.has(note.txid))
+      const confirmed = noted.filter((note) => history.has(note.txid))
+      if (confirmed.length > 0) {
+        Pending.forgetPending(confirmed.map((note) => note.txid))
+      }
+      const leaving = Pending.leavingOf(waiting)
+      available_balance = Pending.lessAtoms(
+        available_balance,
+        leaving.get(Pending.COIN),
+      )
+      Object.keys(nftBalances)
+        .filter((tokenId) => leaving.has(tokenId))
+        .forEach((tokenId) => delete nftBalances[tokenId])
+
       const { tokensData: nftData, excludedTokenIds } =
         await Mintlayer.getNftsData(Object.keys(nftBalances))
 
@@ -369,7 +331,11 @@ const MintlayerProvider = ({ value: propValue, children }) => {
           return [
             key,
             {
-              balance: tokenBalances[key].toNumber(),
+              balance: Pending.lessUnits(
+                tokenBalances[key],
+                leaving.get(key),
+                tokensData[key].number_of_decimals,
+              ).toNumber(),
               token_info: {
                 number_of_decimals: tokensData[key].number_of_decimals,
                 token_ticker: tokensData[key].token_ticker,
@@ -424,8 +390,16 @@ const MintlayerProvider = ({ value: propValue, children }) => {
       )
       setFetchingBalances(false)
       setFetchingTokens(false)
-      setCurrentAccountId(accountID)
-      setAllNetworkTokensData(allNetworkTokensData)
+      setDexTokensData(allNetworkTokensData)
+      setAllNetworkTokensData((known) =>
+        TransactionAmounts.withTokensData(
+          TransactionAmounts.withTokensData(
+            allNetworkTokensData,
+            TransactionAmounts.ownTokensData(mergedTokensData),
+          ),
+          known,
+        ),
+      )
 
       // fetch transactions data
       const transactions_data = await ML.getBatchData(
@@ -437,40 +411,20 @@ const MintlayerProvider = ({ value: propValue, children }) => {
         transactions_data,
         addressList,
       )
-      setTransactions(parsedTransactions)
+      setTransactions([...Pending.pendingRows(waiting), ...parsedTransactions])
       setFetchingTransactions(false)
 
       // fetch utxos
-      const accountName = account && account.name
-      const unconfirmedTransactionString = ML.getUnconfirmedTransactionKey(
-        accountName,
-        networkType,
-      )
-      const unconfirmedTransactions =
-        LocalStorageService.getItem(unconfirmedTransactionString) || []
-
-      const fetchedSpendableUtxos = await ML.getBatchData(
-        non_zero_addresses,
-        Mintlayer.MINTLAYER_ENDPOINTS.GET_ADDRESS_SPENDABLE_UTXO,
-      )
+      const fetchedSpendableUtxos = (
+        await ML.getBatchData(
+          non_zero_addresses,
+          Mintlayer.MINTLAYER_ENDPOINTS.GET_ADDRESS_SPENDABLE_UTXO,
+        )
+      ).filter(Pending.unspentBy(waiting))
 
       const available = fetchedSpendableUtxos
         .filter((item) => item.utxo?.value)
         .filter((item) => item.utxo.type !== 'Htlc') // Do not try to spend non-external
-        .filter((item) => {
-          if (unconfirmedTransactions) {
-            return !unconfirmedTransactions.some(
-              (unconfirmedTransaction) =>
-                unconfirmedTransaction.usedUtxosOutpoints &&
-                unconfirmedTransaction.usedUtxosOutpoints.filter(
-                  (utxo) =>
-                    utxo.source_id === item.outpoint.source_id &&
-                    utxo.index === item.outpoint.index,
-                ).length > 0,
-            )
-          }
-          return true
-        })
         .reduce((acc, item) => {
           acc.push(item)
           return acc
@@ -496,14 +450,12 @@ const MintlayerProvider = ({ value: propValue, children }) => {
       setNftInitialUtxos(availableNftInitialUtxos)
       setUtxos(availableUtxos)
       setLockedUtxos(lockedUtxos)
-      setFetchError(null)
     } catch (error) {
       // A superseding run (network switch, refresh) aborts in-flight
       // requests by design — surface only real failures. `finally` still
       // releases every loading flag so the next poll can retry.
       if (!isAbortError(error)) {
         console.error('fetchAllData failed:', error)
-        setFetchError(error)
       }
     } finally {
       setAllDataFetching(false)
@@ -530,8 +482,24 @@ const MintlayerProvider = ({ value: propValue, children }) => {
     return fetchAllDataPromiseRef.current
   }
 
-  const balanceLoading =
-    currentAccountId !== accountID || networkType !== currentNetworkType
+  const fetchPoolBlockCounts = async (poolIds) => {
+    const to = Math.floor(Date.now() / 1000)
+    const from = to - Staking.RATE_WINDOW_SECONDS
+    try {
+      const counts = await ML.getBatchData(
+        poolIds,
+        `${Mintlayer.MINTLAYER_ENDPOINTS.GET_POOL_BLOCK_STATS}?from=${from}&to=${to}`,
+      )
+      return Object.fromEntries(
+        counts
+          .filter((count) => Number.isInteger(count?.block_count))
+          .map((count) => [count.id, count.block_count]),
+      )
+    } catch (error) {
+      console.error(error)
+      return {}
+    }
+  }
 
   // Fetch delegations
   const fetchDelegations = async () => {
@@ -578,6 +546,11 @@ const MintlayerProvider = ({ value: propValue, children }) => {
         Mintlayer.MINTLAYER_ENDPOINTS.GET_POOL_DATA,
       )
 
+      const poolsById = Object.fromEntries(
+        uniquePools.map((pool, index) => [pool, pools_data[index]]),
+      )
+      const blockCountsById = await fetchPoolBlockCounts(uniquePools)
+
       const emptyPoolsDataMap = uniquePools.reduce((acc, pool, index) => {
         if (pools_data[index]?.staker_balance?.atoms === '0') {
           acc[pool] = pools_data[index]
@@ -590,6 +563,8 @@ const MintlayerProvider = ({ value: propValue, children }) => {
           ...delegation,
           decommissioned: emptyPoolsDataMap[delegation.pool_id] ? true : false,
           balance: delegation.balance,
+          pool: poolsById[delegation.pool_id] ?? null,
+          pool_block_count: blockCountsById[delegation.pool_id] ?? null,
           creation_block_height:
             delegation_details[index].creation_block_height,
           creation_time: blocks_data.find(
@@ -599,34 +574,15 @@ const MintlayerProvider = ({ value: propValue, children }) => {
         }
       })
 
-      const unconfirmedTransactionString = ML.getUnconfirmedTransactionKey(
-        accountName,
-        networkType,
-      )
-      const unconfirmedTransactions =
-        LocalStorageService.getItem(unconfirmedTransactionString) || []
-
-      const delegationTransactions = unconfirmedTransactions.filter(
-        (unconfirmedTransaction) =>
-          unconfirmedTransaction.mode ===
-          AppInfo.ML_TRANSACTION_MODES.DELEGATION,
+      mergedDelegations.unshift(
+        ...Pending.pendingDelegations(
+          Pending.readPending(accountID, networkType),
+        ),
       )
 
-      if (delegationTransactions.length > 0) {
-        mergedDelegations.unshift(...delegationTransactions)
-      }
-
-      const totalDelegationBalance = mergedDelegations
-        .reduce(
-          (acc, delegation) => acc.plus(delegation.balance?.decimal || 0),
-          new Decimal(0),
-        )
-        .toNumber()
-      setMlDelegationsBalance(totalDelegationBalance)
       setMlDelegationList(mergedDelegations)
     } catch (error) {
       console.error(error)
-      setMlDelegationsBalance(0)
       setMlDelegationList([])
     } finally {
       // Always release the flag — including the `!addresses` early return.
@@ -638,25 +594,29 @@ const MintlayerProvider = ({ value: propValue, children }) => {
     if (networkType !== currentNetworkType) {
       // Supersede any in-flight requests started for the old network.
       Mintlayer.cancelAllRequests()
-      setOrdersPairInfo([])
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setMlDelegationList([])
-      setMlDelegationsBalance(0)
       fetchAllData(true)
       fetchDelegations(addresses)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [networkType, currentNetworkType, addresses])
 
-  useEffect(() => {
-    setOrdersPairInfo([])
+  const accountChanged = useDepsChanged([accountID])
+  if (accountChanged) {
     setMlDelegationList([])
-    setMlDelegationsBalance(0)
-  }, [accountID])
+  }
+
+  const heightInputsChanged = useDepsChanged([
+    onlineHeight,
+    accountID,
+    networkType,
+  ])
+  if (heightInputsChanged) setCurrentHeight(onlineHeight)
 
   useEffect(() => {
     // No cancelAllRequests() here: it would abort requests the network
     // effect just started; fetchAllData's own mutex serializes runs.
-    setCurrentHeight(onlineHeight)
     const getData = async () => {
       await fetchAllData()
       await fetchDelegations(addresses)
@@ -682,10 +642,14 @@ const MintlayerProvider = ({ value: propValue, children }) => {
     return () => clearInterval(data)
   }, [])
 
-  const getPoolsData = async (poolIds) => {
-    const pools_data = await Mintlayer.getPoolsData(poolIds)
-    return pools_data
-  }
+  const loadTokensData = useCallback(async (tokenIds) => {
+    const found = TransactionAmounts.tokensDataOf(
+      await Mintlayer.getTokensData(tokenIds),
+    )
+    setAllNetworkTokensData((known) =>
+      TransactionAmounts.withTokensData(known, found),
+    )
+  }, [])
 
   const value = {
     balance,
@@ -697,19 +661,14 @@ const MintlayerProvider = ({ value: propValue, children }) => {
     nftData,
     nftInitialUtxos,
     currentHeight,
-    onlineHeight,
-    mlDelegationsBalance,
     mlDelegationList,
     addressData,
 
     fetchAllData,
     fetchDelegations,
-    getPoolsData,
 
-    currentAccountId,
     unusedAddresses,
 
-    balanceLoading,
     feerate,
 
     fetchingBalances,
@@ -723,15 +682,10 @@ const MintlayerProvider = ({ value: propValue, children }) => {
     client,
     setClient,
     InMemoryAccountProvider,
-    txPreviewInfo,
-    setTxPreviewInfo,
     allNetworkTokensData,
-    ordersPairInfo,
-    setOrdersPairInfo,
-    fetchOrdersPairInfo,
-    orderPairLoading,
+    dexTokensData,
+    loadTokensData,
     tokenMap,
-    fetchError,
   }
 
   return (

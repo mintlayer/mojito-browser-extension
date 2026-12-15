@@ -6,11 +6,13 @@
 // clears its cached state and notifies the page so no stale session keeps
 // acting as connected.
 
-export const initMojito = (appVersion) => {
+export const initMojito = (appVersion, walletNetwork) => {
   const NETWORKS = {
     mainnet: 'mainnet',
     testnet: 'testnet',
   }
+  const networkOf = (value) =>
+    Object.hasOwn(NETWORKS, value) ? NETWORKS[value] : undefined
 
   // Client-side budget for the wallet to answer. Without it, a missing or
   // wedged content script would leave the dApp's promise pending forever.
@@ -27,7 +29,7 @@ export const initMojito = (appVersion) => {
     'connect',
     'signTransaction',
     'signChallenge',
-    'delegate',
+    'requestSecretHash',
     'disconnect',
   ])
   const timeoutForMethod = (method) =>
@@ -37,7 +39,7 @@ export const initMojito = (appVersion) => {
     isExtension: true,
     version: appVersion,
     connectedAddresses: [],
-    network: NETWORKS['testnet'], // default network
+    network: networkOf(walletNetwork) ?? NETWORKS['testnet'], // default network
 
     isConnected() {
       return mojito.connectedAddresses[this.network]?.receiving?.length > 0
@@ -243,10 +245,8 @@ export const initMojito = (appVersion) => {
     // whether or not the page subscribed to the event.
     window.addEventListener('message', (event) => {
       if (event.source !== window) return
-      if (
-        event.data?.type === 'MINTLAYER_EVENT' &&
-        event.data.event === 'disconnect'
-      ) {
+      if (event.data?.type !== 'MINTLAYER_EVENT') return
+      if (event.data.event === 'disconnect') {
         mojito.connectedAddresses = []
       }
     })

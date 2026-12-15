@@ -10,7 +10,7 @@ const VerticalGroup = ({
   fullWidth = false,
   grow = false,
   center = false,
-  className,
+  className = '',
   ...rest
 }) => {
   if (

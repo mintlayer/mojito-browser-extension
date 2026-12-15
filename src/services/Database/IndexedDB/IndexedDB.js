@@ -81,22 +81,6 @@ const loadAccounts = async (onError, DB = IDB) => {
   }
 }
 
-const saveAccounts = async (accounts, onError, DB = IDB) => {
-  try {
-    const db = await openDatabase(DB)
-    const oldAccounts = await loadAccounts()
-
-    for (const account of accounts) {
-      await update(oldAccounts, account)
-    }
-
-    db.close()
-  } catch (error) {
-    onError && onError(error)
-    console.error(error)
-  }
-}
-
 const clearDatabase = async (onError, DB = IDB) => {
   try {
     const db = await openDatabase(DB)
@@ -192,28 +176,6 @@ const deleteAccount = async (accountId, onError, DB = IDB) => {
   }
 }
 
-const saveDbToJSON = async (onError, DB = IDB) => {
-  try {
-    const db = await openDatabase(DB)
-    const transaction = db.transaction([ACCOUNTSSTORENAME], 'readwrite')
-    const store = transaction.objectStore(ACCOUNTSSTORENAME)
-    const accounts = await getAll(store)
-
-    const json = JSON.stringify(accounts)
-    const blob = new Blob([json], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = 'mojito.json'
-    a.click()
-
-    db.close()
-  } catch (error) {
-    onError && onError(error)
-    console.error(error)
-  }
-}
-
 const getAccountJSON = async (accountId, onError, DB = IDB) => {
   try {
     const db = await openDatabase(DB)
@@ -277,10 +239,8 @@ const restoreAccountFromJSON = async (json, onError, DB = IDB) => {
       )
     }
 
-    const restoringAccount = { ...json, recoveryPhraseVerified: false }
+    const restoringAccount = { ...json }
 
-    // Restore always requires an explicit backup check, even when the backup
-    // was exported from an account that had previously completed it.
     // Normalize legacy backups: store the value every consumer would
     // otherwise fall back to at unlock time.
     if (restoringAccount.walletType === undefined) {
@@ -335,13 +295,11 @@ export {
   createTransaction,
   loadAccounts,
   save,
-  saveAccounts,
   clearDatabase,
   get,
   getAll,
   update,
   deleteAccount,
-  saveDbToJSON,
   getAccountJSON,
   restoreAccountFromJSON,
 }

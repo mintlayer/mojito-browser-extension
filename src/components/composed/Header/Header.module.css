@@ -3,9 +3,15 @@
   justify-content: center;
   position: relative;
   min-height: 70px;
-  background: var(--be-bg-1);
+  background: transparent;
   padding: 20px 31px;
-  border-bottom: 1px solid var(--be-line-soft);
+  border-bottom: 1px solid var(--mo-bar-border);
+}
+
+.wideBare {
+  @media screen and (min-width: 901px) {
+    display: none;
+  }
 }
 
 .logoWrapper {
@@ -13,6 +19,7 @@
   justify-content: center;
   align-items: center;
   gap: 10px;
+  overflow: visible;
 
   @media screen and (min-width: 901px) {
     display: none;
@@ -20,59 +27,58 @@
 }
 
 .backButton {
-  height: 35px;
-  width: 35px;
-  padding: 0.2rem;
+  height: 40px;
+  width: 40px;
+  padding: 0;
   position: absolute;
-  top: 18px;
-  left: 27px;
-  border-radius: 10px;
+  top: 15px;
+  left: 24px;
+  border-radius: var(--mo-radius-pill);
   background-color: transparent !important;
 }
 
-.backButton:hover {
-  background-color: oklch(1 0 0 / 0.06) !important;
+.backButton:hover,
+.backButton:focus-visible {
+  background-color: var(--mo-ink-50) !important;
 }
 
 .backButton svg {
-  width: 23px;
-  height: 23px;
+  width: 22px;
+  height: 22px;
 }
 
-.backButton svg path,
 .backButton svg path {
-  stroke: var(--be-text-1);
-}
-
-.backButton:hover svg path,
-.backButton:focus svg path {
-  opacity: 0.6;
+  stroke: var(--mo-ink-900);
 }
 
 .menuButton {
   height: 40px;
   width: 40px;
-  padding: 0.2rem;
-  top: 0.5rem;
-  right: 45px;
+  padding: 0;
   outline: none;
+  border-radius: var(--mo-radius-pill);
   background-color: transparent !important;
 }
 
+.menuButton:hover,
+.menuButton:focus-visible {
+  background-color: var(--mo-ink-50) !important;
+}
+
 .menuButton svg {
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
 }
 
 .menuButton svg path {
-  stroke: var(--be-text-1);
+  stroke: var(--mo-ink-900);
 }
 
 .expandWrapped {
   position: absolute;
   display: flex;
-  top: 16px;
-  right: 22px;
+  top: 15px;
+  right: 24px;
   overflow: visible;
 
   @media screen and (min-width: 901px) {
@@ -92,15 +98,16 @@
 }
 
 .settingsButton {
-  height: 35px;
-  width: 35px;
-  padding: 0.2rem;
-  border-radius: 10px;
+  height: 40px;
+  width: 40px;
+  padding: 0;
+  border-radius: var(--mo-radius-pill);
   background-color: transparent !important;
 }
 
-.settingsButton:hover {
-  background-color: oklch(1 0 0 / 0.06) !important;
+.settingsButton:hover,
+.settingsButton:focus-visible {
+  background-color: var(--mo-ink-50) !important;
 }
 
 .settingsButton svg {
@@ -109,7 +116,7 @@
 }
 
 .settingsButton svg path {
-  stroke: var(--be-text-1);
+  stroke: var(--mo-ink-900);
 }
 
 .invisible {

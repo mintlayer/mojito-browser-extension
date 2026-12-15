@@ -1,0 +1,10 @@
+.pill {
+  display: inline-block;
+  padding: 7px 14px;
+  border: 1px solid var(--mo-pill-border);
+  border-radius: var(--mo-radius-pill);
+  background: var(--mo-accent-soft);
+  font: var(--mo-text-mono-pill);
+  color: var(--mo-accent);
+  user-select: text;
+}

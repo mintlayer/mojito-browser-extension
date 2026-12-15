@@ -1,0 +1,49 @@
+.card {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-3xs);
+  min-width: 0;
+  padding: var(--space-md) var(--space-lg);
+  border: 1px solid var(--mo-border);
+  border-radius: 18px;
+  background: var(--mo-surface);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 150ms ease;
+}
+
+.card:hover,
+.card:focus-visible {
+  border-color: var(--mo-accent);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2xs);
+}
+
+.title {
+  flex: 1;
+  min-width: 0;
+  font: var(--mo-text-row-meta);
+  color: var(--mo-ink-600);
+}
+
+.value {
+  padding-top: var(--space-3xs);
+  font: var(--mo-text-balance-fraction);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--mo-ink-900);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.caption {
+  font: var(--mo-text-setting-note);
+  color: var(--mo-ink-500);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

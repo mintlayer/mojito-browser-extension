@@ -11,11 +11,7 @@ const fiat = 'usd'
 const ExchangeRatesProvider = ({ value: propValue, children }) => {
   const [exchangeRate, setExchangeRate] = useState({})
   const [yesterdayExchangeRate, setYesterdayExchangeRate] = useState({})
-  const [historyRates, setHistoryRates] = useState({})
-  const [thirtyDaysHistoryRates, setThirtyDaysHistoryRates] = useState({})
   const [tokenPrices, setTokenPrices] = useState({})
-  const [fetchError, setFetchError] = useState(null)
-  const [fetching, setFetching] = useState(true)
   const { accountID } = useContext(AccountContext)
 
   useEffect(() => {
@@ -23,24 +19,15 @@ const ExchangeRatesProvider = ({ value: propValue, children }) => {
     const default_crypto = ['btc', 'ml']
 
     const fetchCoinRates = async (crypto) => {
-      const [
-        response_rates,
-        response_yesterday,
-        response_history,
-        response_thirty_days,
-      ] = await Promise.all([
-        ExchangeRates.getRate(crypto, fiat),
-        ExchangeRates.getOneDayAgoRate(crypto, fiat),
-        ExchangeRates.getOneDayAgoHist(crypto, fiat),
-        ExchangeRates.getThirtyDaysHist(crypto, fiat),
-      ])
+      const requests = [ExchangeRates.getRate, ExchangeRates.getOneDayAgoRate]
+      const responses = await Promise.all(
+        requests.map((request) => request(crypto, fiat)),
+      )
+      const [rate, yesterday] = responses.map(
+        (response) => JSON.parse(response)[`${crypto}-${fiat}`],
+      )
 
-      return {
-        rate: JSON.parse(response_rates)[`${crypto}-${fiat}`],
-        yesterday: JSON.parse(response_yesterday)[`${crypto}-${fiat}`],
-        history: JSON.parse(response_history)[`${crypto}-${fiat}`],
-        thirtyDays: JSON.parse(response_thirty_days)[`${crypto}-${fiat}`],
-      }
+      return { rate, yesterday }
     }
 
     // Token prices come from the price feed (current USD only, no history),
@@ -60,7 +47,6 @@ const ExchangeRatesProvider = ({ value: propValue, children }) => {
     }
 
     const getData = async () => {
-      setFetching(true)
       try {
         // Coins are independent: fetch in parallel instead of 8 sequential
         // round-trips.
@@ -70,27 +56,16 @@ const ExchangeRatesProvider = ({ value: propValue, children }) => {
 
         const rates = {}
         const yesterdayRates = {}
-        const historyRates = {}
-        const thirtyDaysRates = {}
         default_crypto.forEach((crypto, i) => {
           rates[`${crypto}-${fiat}`] = results[i].rate
           yesterdayRates[`${crypto}-${fiat}`] = results[i].yesterday
-          historyRates[`${crypto}-${fiat}`] = results[i].history
-          thirtyDaysRates[`${crypto}-${fiat}`] = results[i].thirtyDays
         })
 
         setExchangeRate(rates)
         setYesterdayExchangeRate(yesterdayRates)
-        setHistoryRates(historyRates)
-        setThirtyDaysHistoryRates(thirtyDaysRates)
-        setFetchError(null)
       } catch (error) {
-        // Keep the last good rates; expose the failure so consumers can
-        // distinguish "stale" from "zero".
+        // Keep the last good rates.
         console.error('Failed to fetch exchange rates:', error)
-        setFetchError(error)
-      } finally {
-        setFetching(false)
       }
       fetchTokenPrices()
     }
@@ -103,11 +78,7 @@ const ExchangeRatesProvider = ({ value: propValue, children }) => {
   const value = {
     exchangeRate,
     yesterdayExchangeRate,
-    historyRates,
-    thirtyDaysHistoryRates,
     tokenPrices,
-    fetchError,
-    fetching,
   }
 
   return (
